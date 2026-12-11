@@ -1,0 +1,269 @@
+[
+ {
+  "Id": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+  "Name": "/tdarr-node-1660",
+  "Config": {
+   "Image": "example/tdarr-node-1660",
+   "Env": [
+    "NVIDIA_DRIVER_CAPABILITIES=all",
+    "NVIDIA_VISIBLE_DEVICES=GPU-11111111-1111-1111-1111-111111111111"
+   ],
+   "Labels": {
+    "net.unraid.docker.icon": "https://example.com/icons/tdarr-node-1660.png"
+   }
+  },
+  "State": {
+   "Running": true
+  },
+  "HostConfig": {
+   "Runtime": "nvidia",
+   "DeviceRequests": null
+  }
+ },
+ {
+  "Id": "a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2",
+  "Name": "/tdarr",
+  "Config": {
+   "Image": "example/tdarr",
+   "Env": [
+    "NVIDIA_VISIBLE_DEVICES=all",
+    "NVIDIA_DRIVER_CAPABILITIES=compute,video,utility"
+   ],
+   "Labels": {
+    "net.unraid.docker.icon": "https://example.com/icons/tdarr.png"
+   }
+  },
+  "State": {
+   "Running": true
+  },
+  "HostConfig": {
+   "Runtime": "nvidia",
+   "DeviceRequests": null
+  }
+ },
+ {
+  "Id": "a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3",
+  "Name": "/rustdesk",
+  "Config": {
+   "Image": "example/rustdesk",
+   "Env": [
+    "NVIDIA_DRIVER_CAPABILITIES=all"
+   ],
+   "Labels": {
+    "net.unraid.docker.icon": "https://example.com/icons/rustdesk.png"
+   }
+  },
+  "State": {
+   "Running": true
+  },
+  "HostConfig": {
+   "Runtime": "runc",
+   "DeviceRequests": null
+  }
+ },
+ {
+  "Id": "a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4",
+  "Name": "/gpus-flag-app",
+  "Config": {
+   "Image": "example/gpus-flag-app",
+   "Env": [],
+   "Labels": {
+    "net.unraid.docker.icon": "https://example.com/icons/gpus-flag-app.png"
+   }
+  },
+  "State": {
+   "Running": true
+  },
+  "HostConfig": {
+   "Runtime": "nvidia",
+   "DeviceRequests": [
+    {
+     "Driver": "",
+     "Count": -1,
+     "DeviceIDs": null,
+     "Capabilities": [
+      [
+       "gpu"
+      ]
+     ],
+     "Options": {}
+    }
+   ]
+  }
+ },
+ {
+  "Id": "a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5",
+  "Name": "/faster-whisper-gpu",
+  "Config": {
+   "Image": "example/faster-whisper-gpu",
+   "Env": [
+    "NVIDIA_DRIVER_CAPABILITIES=compute,utility",
+    "NVIDIA_VISIBLE_DEVICES=GPU-11111111-1111-1111-1111-111111111111"
+   ],
+   "Labels": {
+    "net.unraid.docker.icon": "https://example.com/icons/faster-whisper-gpu.png"
+   }
+  },
+  "State": {
+   "Running": true
+  },
+  "HostConfig": {
+   "Runtime": "nvidia",
+   "DeviceRequests": null
+  }
+ },
+ {
+  "Id": "a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6",
+  "Name": "/frigate",
+  "Config": {
+   "Image": "example/frigate",
+   "Env": [
+    "NVIDIA_VISIBLE_DEVICES=GPU-22222222-2222-2222-2222-222222222222",
+    "NVIDIA_DRIVER_CAPABILITIES=compute,utility,video"
+   ],
+   "Labels": {
+    "net.unraid.docker.icon": "https://example.com/icons/frigate.png"
+   }
+  },
+  "State": {
+   "Running": true
+  },
+  "HostConfig": {
+   "Runtime": "nvidia",
+   "DeviceRequests": null
+  }
+ },
+ {
+  "Id": "a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7",
+  "Name": "/custom-app",
+  "Config": {
+   "Image": "example/custom-app",
+   "Env": [
+    "NVIDIA_VISIBLE_DEVICES=GPU-22222222-2222-2222-2222-222222222222",
+    "NVIDIA_DRIVER_CAPABILITIES=compute,utility"
+   ],
+   "Labels": {
+    "net.unraid.docker.icon": "https://example.com/icons/custom-app.png"
+   }
+  },
+  "State": {
+   "Running": true
+  },
+  "HostConfig": {
+   "Runtime": "runc",
+   "DeviceRequests": [
+    {
+     "Driver": "",
+     "Count": 0,
+     "DeviceIDs": [
+      "GPU-22222222-2222-2222-2222-222222222222"
+     ],
+     "Capabilities": [
+      [
+       "gpu"
+      ]
+     ],
+     "Options": {}
+    }
+   ]
+  }
+ },
+ {
+  "Id": "a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8",
+  "Name": "/immich",
+  "Config": {
+   "Image": "example/immich",
+   "Env": [
+    "NVIDIA_VISIBLE_DEVICES=all",
+    "NVIDIA_DRIVER_CAPABILITIES=compute,video,utility"
+   ],
+   "Labels": {
+    "net.unraid.docker.icon": "https://example.com/icons/immich.png"
+   }
+  },
+  "State": {
+   "Running": true
+  },
+  "HostConfig": {
+   "Runtime": "nvidia",
+   "DeviceRequests": null
+  }
+ },
+ {
+  "Id": "a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9",
+  "Name": "/Dispatcharr",
+  "Config": {
+   "Image": "example/dispatcharr",
+   "Env": [
+    "NVIDIA_VISIBLE_DEVICES=all",
+    "NVIDIA_DRIVER_CAPABILITIES=all"
+   ],
+   "Labels": {
+    "net.unraid.docker.icon": "https://example.com/icons/dispatcharr.png"
+   }
+  },
+  "State": {
+   "Running": true
+  },
+  "HostConfig": {
+   "Runtime": "nvidia",
+   "DeviceRequests": null
+  }
+ },
+ {
+  "Id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "Name": "/EmbyServer",
+  "Config": {
+   "Image": "example/embyserver",
+   "Env": [
+    "NVIDIA_DRIVER_CAPABILITIES=all",
+    "NVIDIA_VISIBLE_DEVICES=all"
+   ],
+   "Labels": {
+    "net.unraid.docker.icon": "https://example.com/icons/embyserver.png"
+   }
+  },
+  "State": {
+   "Running": true
+  },
+  "HostConfig": {
+   "Runtime": "nvidia",
+   "DeviceRequests": null
+  }
+ },
+ {
+  "Id": "abababababababababababababababababababababababababababababababab",
+  "Name": "/ollama",
+  "Config": {
+   "Image": "example/ollama",
+   "Env": [
+    "NVIDIA_VISIBLE_DEVICES=GPU-22222222-2222-2222-2222-222222222222",
+    "NVIDIA_DRIVER_CAPABILITIES=compute,utility"
+   ],
+   "Labels": {
+    "net.unraid.docker.icon": "https://example.com/icons/ollama.png"
+   }
+  },
+  "State": {
+   "Running": true
+  },
+  "HostConfig": {
+   "Runtime": "runc",
+   "DeviceRequests": [
+    {
+     "Driver": "",
+     "Count": 0,
+     "DeviceIDs": [
+      "GPU-22222222-2222-2222-2222-222222222222"
+     ],
+     "Capabilities": [
+      [
+       "gpu"
+      ]
+     ],
+     "Options": {}
+    }
+   ]
+  }
+ }
+]
