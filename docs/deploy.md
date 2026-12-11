@@ -34,6 +34,18 @@ Then open `http://<server>:9800`.
 
 **About the Docker socket:** access to it is effectively root on the host, and mounting it `:ro` does **not** limit what can be sent through it. nvbars' Docker client refuses everything except `GET` requests, and keeps only the `NVIDIA_*` environment variables of each container. If you want that limit enforced outside nvbars, put a socket proxy in front of it.
 
+## Unraid
+
+There is no published image yet, so build one on the server, then use the template:
+
+```sh
+docker build -t nvbars:latest https://github.com/TRusselo/nvbars.git
+wget -O /boot/config/plugins/dockerMan/templates-user/my-nvbars.xml \
+  https://raw.githubusercontent.com/TRusselo/nvbars/main/unraid/nvbars.xml
+```
+
+In the **Docker** tab choose **Add Container**, pick **nvbars** under Template, fill in your Ollama server if you have one, and press **Apply**.
+
 ## More than one machine
 
 On each extra machine, run an agent with a shared token:
