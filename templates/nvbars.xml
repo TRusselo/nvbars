@@ -1,0 +1,33 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>nvbars</Name>
+  <Repository>ghcr.io/trusselo/nvbars:latest</Repository>
+  <Registry>https://github.com/TRusselo/nvbars/pkgs/container/nvbars</Registry>
+  <Network>bridge</Network>
+  <Shell>bash</Shell>
+  <Privileged>false</Privileged>
+  <Beta>true</Beta>
+  <Support>https://github.com/TRusselo/nvbars/issues</Support>
+  <Project>https://github.com/TRusselo/nvbars</Project>
+  <Overview>Per-container NVIDIA GPU dashboard: which containers can use each card, which are using it now, and how compute, VRAM, encoder and decoder are split between them. Needs the Nvidia Driver plugin. Read-only unless actions are switched on.</Overview>
+  <Category>Tools:System</Category>
+  <ExtraSearchTerms>gpu nvidia vram monitor ollama nvenc</ExtraSearchTerms>
+  <Requires>An NVIDIA GPU and the Nvidia Driver plugin. Runs with --pid=host so GPU processes can be matched to containers, and reads the Docker socket for container names.</Requires>
+  <License>GPL-3.0</License>
+  <TemplateURL>https://raw.githubusercontent.com/TRusselo/nvbars/main/templates/nvbars.xml</TemplateURL>
+  <ReadMe>https://raw.githubusercontent.com/TRusselo/nvbars/main/README.md</ReadMe>
+  <Screenshot>https://raw.githubusercontent.com/TRusselo/nvbars/main/docs/screenshot.png</Screenshot>
+  <WebUI>http://[IP]:[PORT:9800]/</WebUI>
+  <Icon>https://raw.githubusercontent.com/TRusselo/nvbars/main/unraid/icon.png</Icon>
+  <ExtraParams>--runtime=nvidia --pid=host</ExtraParams>
+  <Config Name="Web UI port" Target="9800" Default="9800" Mode="tcp" Type="Port" Display="always" Required="true" Mask="false" Description="Port for the dashboard. Do not expose it to the internet.">9800</Config>
+  <Config Name="Docker socket" Target="/var/run/docker.sock" Default="/var/run/docker.sock" Mode="ro" Type="Path" Display="always" Required="true" Mask="false" Description="Used to read container names and GPU settings. nvbars only sends read requests.">/var/run/docker.sock</Config>
+  <Config Name="Data" Target="/data" Default="/mnt/user/appdata/nvbars" Mode="rw" Type="Path" Display="always" Required="true" Mask="false" Description="Holds the log of actions.">/mnt/user/appdata/nvbars</Config>
+  <Config Name="GPUs" Target="NVIDIA_VISIBLE_DEVICES" Default="all" Mode="" Type="Variable" Display="always" Required="true" Mask="false" Description="Which cards to show. Leave as all to see every card.">all</Config>
+  <Config Name="Server name" Target="NVBARS_HOST" Default="unraid" Mode="" Type="Variable" Display="always" Required="false" Mask="false" Description="This server's name in the dashboard.">unraid</Config>
+  <Config Name="Ollama servers" Target="NVBARS_OLLAMA" Default="" Mode="" Type="Variable" Display="always" Required="false" Mask="false" Description="name,url,container - for example: ollama,http://192.168.1.10:11434,ollama (separate several with ;)"></Config>
+  <Config Name="Allow actions" Target="NVBARS_ACTIONS" Default="false" Mode="" Type="Variable" Display="always" Required="false" Mask="false" Description="true allows loading, unloading and pulling models after logging in. Needs a password.">false</Config>
+  <Config Name="Password" Target="NVBARS_PASSWORD" Default="" Mode="" Type="Variable" Display="always" Required="false" Mask="true" Description="Login password for actions."></Config>
+  <Config Name="Other agents" Target="NVBARS_AGENTS" Default="" Mode="" Type="Variable" Display="advanced" Required="false" Mask="true" Description="Other machines running nvbars: name,url,token (separate several with ;)"></Config>
+  <Config Name="Agent token" Target="NVBARS_TOKEN" Default="" Mode="" Type="Variable" Display="advanced" Required="false" Mask="true" Description="Set this if another nvbars should be able to read this server."></Config>
+</Container>

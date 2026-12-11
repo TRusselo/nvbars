@@ -1,0 +1,29 @@
+# nvbars configuration. Every setting is optional.
+mode: both            # agent, hub or both
+listen: ":9800"
+host: unraid          # this machine's name in the UI
+interval: 2s
+audit_log: /data/audit.jsonl
+
+# Needed to log in. Prefer the NVBARS_PASSWORD environment variable.
+# password: change-me
+
+# A hub must send this to read this machine's agent. Prefer NVBARS_TOKEN.
+# token: long-random-string
+
+# Other machines running `nvbars` in agent or both mode.
+agents:
+  - name: desktop
+    url: http://desktop.lan:9800
+    token: long-random-string
+
+# Ollama servers. `container` links an instance to the card it runs on.
+ollama:
+  - name: ollama
+    url: http://unraid.lan:11434
+    container: ollama
+    host: unraid
+
+# Everything is read-only until switched on here (or NVBARS_ACTIONS=true).
+actions:
+  workload: false     # unload, load and pull models

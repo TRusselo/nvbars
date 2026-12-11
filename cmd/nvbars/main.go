@@ -1,0 +1,113 @@
+// Command nvbars shows which containers can use, and are using, each NVIDIA GPU.
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"log"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/TRusselo/nvbars/internal/agent"
+	"github.com/TRusselo/nvbars/internal/auth"
+	"github.com/TRusselo/nvbars/internal/config"
+	"github.com/TRusselo/nvbars/internal/demo"
+	"github.com/TRusselo/nvbars/internal/docker"
+	"github.com/TRusselo/nvbars/internal/gpu"
+	"github.com/TRusselo/nvbars/internal/hub"
+	"github.com/TRusselo/nvbars/internal/metrics"
+	"github.com/TRusselo/nvbars/internal/procmap"
+	"github.com/TRusselo/nvbars/web"
+)
+
+// local adapts this machine's agent to a hub source.
+type local struct{ *agent.Agent }
+
+func (l local) Name() string { return l.Host }
+
+func main() {
+	configPath := flag.String("config", os.Getenv("NVBARS_CONFIG"), "YAML config file")
+	mode := flag.String("mode", "", "agent, hub or both (default both)")
+	listen := flag.String("listen", "", "address to listen on (default :9800)")
+	demoMode := flag.Bool("demo", false, "serve sample data; needs no GPU or Docker (password: demo)")
+	flag.Parse()
+
+	getenv := func(k string) string {
+		if k == "NVBARS_MODE" && *mode != "" {
+			return *mode
+		}
+		if k == "NVBARS_LISTEN" && *listen != "" {
+			return *listen
+		}
+		return os.Getenv(k)
+	}
+	cfg, err := config.Load(*configPath, getenv)
+	if err != nil {
+		log.Fatal(err)
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	var sources []hub.Source
+	mux := http.NewServeMux()
+	switch {
+	case *demoMode:
+		d, err := demo.New()
+		if err != nil {
+			log.Fatal(err)
+		}
+		for _, a := range d.Agents {
+			sources = append(sources, local{a})
+		}
+		cfg.Mode, cfg.Ollama, cfg.Password, cfg.Actions.Workload = "hub", d.Instances, "demo", true
+		log.Print("demo mode: sample data, login password is \"demo\"")
+
+	case cfg.Mode != "hub":
+		nv, err := gpu.OpenNVML()
+		if err != nil {
+			log.Fatalf("%v (is the NVIDIA driver available? in Docker, use --gpus all)", err)
+		}
+		defer nv.Close()
+		self := local{&agent.Agent{Host: cfg.Host, GPUs: nv, Docker: docker.New(cfg.DockerSocket), Procs: procmap.Resolver{ProcRoot: "/proc"}}}
+		sources = append(sources, self)
+		mux.Handle("GET /api/v1/agent/", hub.AgentHandler(self, cfg.Token))
+		mux.HandleFunc("GET /metrics", func(w http.ResponseWriter, r *http.Request) {
+			s, err := self.Snapshot(r.Context())
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			w.Header().Set("Content-Type", "text/plain; version=0.0.4")
+			metrics.Write(w, s)
+		})
+	}
+
+	if cfg.Mode != "agent" {
+		for _, a := range cfg.Agents {
+			sources = append(sources, hub.Remote(a.Name, a.URL, a.Token))
+		}
+		h := hub.New(sources, cfg.Ollama, cfg.Interval)
+		go h.Run(ctx)
+		a := auth.New(cfg.Password)
+		if cfg.Actions.Workload && !a.Enabled() {
+			log.Print("actions are enabled but no password is set, so nobody can use them")
+		}
+		mux.Handle("/", hub.NewServer(h, a, hub.Options{WorkloadActions: cfg.Actions.Workload, AuditPath: cfg.AuditLog, UI: web.FS()}))
+	}
+
+	srv := &http.Server{Addr: cfg.Listen, Handler: mux, ReadHeaderTimeout: 10 * time.Second}
+	go func() {
+		<-ctx.Done()
+		shutdown, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		srv.Shutdown(shutdown)
+	}()
+	log.Printf("nvbars %s mode listening on %s", cfg.Mode, cfg.Listen)
+	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		log.Fatal(err)
+	}
+}
