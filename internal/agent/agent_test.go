@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/TRusselo/nvbars/internal/docker"
@@ -85,6 +86,21 @@ func TestSnapshotHidesItself(t *testing.T) {
 	}
 	if got := s.GPUs[0].Assigned; !reflect.DeepEqual(got, []model.Assigned{{Name: "immich", Via: "all"}}) {
 		t.Errorf("assigned = %+v", got)
+	}
+}
+
+func TestSnapshotWithStaleContainers(t *testing.T) {
+	a := &Agent{Host: "box",
+		GPUs:   cards{{UUID: u0, Processes: []gpu.Process{{PID: 1, Mem: 1}}}},
+		Docker: lister{cs: []docker.Container{nvidia("a", "tdarr", "all")}, err: errors.New("timeout")},
+		Procs:  pids{1: "a"},
+	}
+	s, err := a.Snapshot(context.Background())
+	if err != nil || s.GPUs[0].Workloads[0].Name != "tdarr" {
+		t.Fatalf("snapshot = %+v, %v", s, err)
+	}
+	if len(s.Warnings) != 1 || !strings.Contains(s.Warnings[0], "last known containers") {
+		t.Errorf("warnings = %q", s.Warnings)
 	}
 }
 

@@ -88,6 +88,21 @@ func TestContainers(t *testing.T) {
 	}
 }
 
+// A busy daemon must not make every container turn into an unknown ID.
+func TestKeepsLastListWhenDockerStalls(t *testing.T) {
+	var inspects atomic.Int32
+	c := New(fakeDocker(t, &inspects))
+	if _, err := c.Containers(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	stalled, cancel := context.WithCancel(context.Background())
+	cancel()
+	got, err := c.Containers(stalled)
+	if err == nil || len(got) != 11 {
+		t.Errorf("got %d containers, err %v; want the 11 known ones and an error", len(got), err)
+	}
+}
+
 func TestSelfLabel(t *testing.T) {
 	dockerfile, err := os.ReadFile("../../Dockerfile")
 	if err != nil {

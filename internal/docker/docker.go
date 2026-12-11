@@ -9,8 +9,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -82,13 +84,17 @@ func (c *Client) get(ctx context.Context, path string, v any) error {
 
 // Containers lists all containers. Each one is inspected once; its GPU settings
 // are fixed at creation, so later calls only need the ID list and run state.
+// If the daemon cannot be listed, the last known containers are returned along
+// with the error.
 func (c *Client) Containers(ctx context.Context) ([]Container, error) {
 	var list []struct {
 		ID    string `json:"Id"`
 		State string
 	}
 	if err := c.get(ctx, "/containers/json?all=1", &list); err != nil {
-		return nil, err
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		return slices.Collect(maps.Values(c.cache)), err
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()

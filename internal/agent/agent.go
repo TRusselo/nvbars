@@ -13,6 +13,8 @@ import (
 	"github.com/TRusselo/nvbars/internal/model"
 )
 
+const dockerTimeout = 5 * time.Second
+
 // ContainerLister lists the containers on this host.
 type ContainerLister interface {
 	Containers(context.Context) ([]docker.Container, error)
@@ -39,8 +41,14 @@ func (a *Agent) Snapshot(ctx context.Context) (model.Snapshot, error) {
 	if err != nil {
 		return s, err
 	}
-	containers, err := a.Docker.Containers(ctx)
-	if err != nil {
+	// A stalled Docker daemon must not hold up the GPU readings.
+	dctx, cancel := context.WithTimeout(ctx, dockerTimeout)
+	defer cancel()
+	containers, err := a.Docker.Containers(dctx)
+	switch {
+	case err != nil && len(containers) > 0:
+		s.Warnings = append(s.Warnings, "Docker is not responding, showing the last known containers: "+err.Error())
+	case err != nil:
 		s.Warnings = append(s.Warnings, "Docker unavailable: "+err.Error())
 	}
 	byID := map[string]docker.Container{}
