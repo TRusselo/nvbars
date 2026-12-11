@@ -81,3 +81,9 @@ The dashboard itself (GPU stats, container and model names) is visible without l
 | `NVBARS_CONFIG` | | Path to a YAML file ([example](config.example.yaml)); variables override it |
 
 Prometheus metrics for the local cards are at `/metrics`.
+
+## Troubleshooting
+
+**`ERROR: driverInitFileInfo … result=11` / `ERROR: init … result=11` at startup.** Printed once by NVIDIA's `libnvidia-sandboxutils` when it cannot initialise inside a container. NVML carries on without it; if the dashboard shows your cards, ignore it.
+
+**A container has no icon.** nvbars uses the container's `net.unraid.docker.icon` label as is. If that URL no longer works (Unraid may still show its own cached copy), update the Icon URL in the container's template.

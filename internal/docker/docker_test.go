@@ -88,6 +88,16 @@ func TestContainers(t *testing.T) {
 	}
 }
 
+func TestSelfLabel(t *testing.T) {
+	dockerfile, err := os.ReadFile("../../Dockerfile")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(dockerfile), "LABEL "+selfLabel+"=") {
+		t.Errorf("the Dockerfile does not set %s, so nvbars would list itself", selfLabel)
+	}
+}
+
 func TestRefusesWrites(t *testing.T) {
 	var inspects atomic.Int32
 	c := New(fakeDocker(t, &inspects))

@@ -17,6 +17,8 @@ RUN CGO_CFLAGS=-Wno-deprecated-declarations go build -trimpath -ldflags="-s -w" 
 FROM docker.io/library/debian:bookworm-slim
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
 COPY --from=build /nvbars /usr/local/bin/nvbars
+# Lets nvbars leave itself out of the list of containers that use the GPUs.
+LABEL io.github.trusselo.nvbars="true"
 # "utility" makes the NVIDIA runtime mount libnvidia-ml.
 ENV NVIDIA_DRIVER_CAPABILITIES=utility NVBARS_AUDIT_LOG=/data/audit.jsonl
 VOLUME /data

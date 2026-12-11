@@ -53,7 +53,7 @@ func (a *Agent) Snapshot(ctx context.Context) (model.Snapshot, error) {
 	}
 	grants := map[string][]model.Assigned{} // GPU UUID -> containers allowed
 	for _, c := range containers {
-		if !c.Running {
+		if !c.Running || c.Self {
 			continue
 		}
 		spec := assign.Spec{Runtime: c.Runtime, Env: c.Env, DeviceRequests: c.DeviceRequests}

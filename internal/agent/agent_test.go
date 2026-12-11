@@ -74,6 +74,20 @@ func TestSnapshot(t *testing.T) {
 	}
 }
 
+// nvbars is given every GPU so it can read them; listing it would be noise.
+func TestSnapshotHidesItself(t *testing.T) {
+	self := nvidia("s", "nvbars", "all")
+	self.Self = true
+	a := &Agent{Host: "box", GPUs: cards{{UUID: u0}}, Docker: lister{cs: []docker.Container{self, nvidia("b", "immich", "all")}}, Procs: pids{}}
+	s, err := a.Snapshot(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := s.GPUs[0].Assigned; !reflect.DeepEqual(got, []model.Assigned{{Name: "immich", Via: "all"}}) {
+		t.Errorf("assigned = %+v", got)
+	}
+}
+
 func TestSnapshotWithoutDocker(t *testing.T) {
 	a := &Agent{Host: "box", GPUs: cards{{UUID: u0}}, Docker: lister{err: errors.New("no socket")}, Procs: pids{}}
 	s, err := a.Snapshot(context.Background())

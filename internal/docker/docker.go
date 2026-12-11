@@ -18,7 +18,10 @@ import (
 	"github.com/TRusselo/nvbars/internal/assign"
 )
 
-const iconLabel = "net.unraid.docker.icon"
+const (
+	iconLabel = "net.unraid.docker.icon"
+	selfLabel = "io.github.trusselo.nvbars" // set by our Dockerfile
+)
 
 // Container holds only what GPU attribution needs. Other env vars (which often
 // carry secrets) are dropped as soon as they are read.
@@ -26,6 +29,7 @@ type Container struct {
 	ID             string
 	Name           string
 	Icon           string
+	Self           bool // this is an nvbars container
 	Running        bool
 	Runtime        string
 	Env            []string // NVIDIA_* only
@@ -129,6 +133,7 @@ func (c *Client) inspect(ctx context.Context, id string) (Container, error) {
 		ID:             in.ID,
 		Name:           strings.TrimPrefix(in.Name, "/"),
 		Icon:           in.Config.Labels[iconLabel],
+		Self:           in.Config.Labels[selfLabel] != "",
 		Running:        in.State.Running,
 		Runtime:        in.HostConfig.Runtime,
 		DeviceRequests: in.HostConfig.DeviceRequests,
