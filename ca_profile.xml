@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<CommunityApplications>
+  <Profile>
+    nvbars is a dashboard for NVIDIA GPUs shared between Docker containers. It shows which containers can use each card, which are using it right now, and how compute, VRAM, encoder and decoder are split between them.
+
+    Open source (GPL-3.0). For help or bug reports, open an issue on GitHub: https://github.com/TRusselo/nvbars/issues
+  </Profile>
+  <Icon>https://raw.githubusercontent.com/TRusselo/nvbars/main/unraid/icon.png</Icon>
+  <WebPage>https://github.com/TRusselo/nvbars</WebPage>
+</CommunityApplications>

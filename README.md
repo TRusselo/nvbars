@@ -19,6 +19,8 @@ go run ./cmd/nvbars --demo        # http://localhost:9800, password: demo
 
 See [docs/deploy.md](docs/deploy.md).
 
+![nvbars showing three GPUs with per-container bars (sample data)](docs/screenshot.png)
+
 ## What you get
 
 - One card per GPU: temperature, power, fan, clocks, P-state, throttle reason, PCIe link, and about an hour of history.
@@ -40,3 +42,7 @@ NVML behaviour on consumer cards is recorded in [docs/nvml-notes.md](docs/nvml-n
 ## Not yet
 
 An Unraid dashboard widget, a Home Assistant integration, moving models between instances, container controls, other model runtimes, and AMD/Intel GPUs.
+
+## License
+
+Copyright (C) 2026 TRusselo. [GPL-3.0](LICENSE).

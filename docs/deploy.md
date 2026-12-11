@@ -36,12 +36,12 @@ Then open `http://<server>:9800`.
 
 ## Unraid
 
-There is no published image yet, so build one on the server, then use the template:
+nvbars is not in Community Apps yet, and no image is published. Until then, build one on the server and use the template:
 
 ```sh
-docker build -t nvbars:latest https://github.com/TRusselo/nvbars.git
+docker build -t ghcr.io/trusselo/nvbars:latest https://github.com/TRusselo/nvbars.git
 wget -O /boot/config/plugins/dockerMan/templates-user/my-nvbars.xml \
-  https://raw.githubusercontent.com/TRusselo/nvbars/main/unraid/nvbars.xml
+  https://raw.githubusercontent.com/TRusselo/nvbars/main/templates/nvbars.xml
 ```
 
 In the **Docker** tab choose **Add Container**, pick **nvbars** under Template, fill in your Ollama server if you have one, and press **Apply**.
