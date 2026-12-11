@@ -1,0 +1,240 @@
+<script>
+  import Card from './lib/Card.svelte';
+  import Models from './lib/Models.svelte';
+  import { api } from './lib/api.js';
+
+  const POLL_MS = 2000;
+  const HISTORY_MS = 10000;
+
+  let data = $state.raw(null);
+  let history = $state.raw({});
+  let offline = $state(false);
+  let focus = $state(null);
+  let host = $state(null);
+  let vramFree = $state(true);
+  let error = $state('');
+  let password = $state('');
+  let loginError = $state('');
+  let dialog;
+  let waiting = null; // action to run once logged in
+
+  async function refresh() {
+    try {
+      data = await api('snapshot');
+      offline = false;
+    } catch {
+      offline = true;
+    }
+  }
+
+  async function refreshHistory() {
+    if (!data) return;
+    const entries = await Promise.all(
+      data.gpus.map(async (g) => [g.uuid, await api('history?gpu=' + encodeURIComponent(g.uuid)).catch(() => [])])
+    );
+    history = Object.fromEntries(entries);
+  }
+
+  $effect(() => {
+    refresh().then(refreshHistory);
+    const a = setInterval(refresh, POLL_MS);
+    const b = setInterval(refreshHistory, HISTORY_MS);
+    return () => {
+      clearInterval(a);
+      clearInterval(b);
+    };
+  });
+
+  // Returns true if the action was accepted.
+  async function act(action, instance, model) {
+    error = '';
+    if (!data.authed) {
+      waiting = [action, instance, model];
+      dialog.showModal();
+      return false;
+    }
+    try {
+      await api('actions/' + action, { instance, model });
+      return true;
+    } catch (e) {
+      error = `Could not ${action} ${model} on ${instance}: ${e.message}`;
+      return false;
+    } finally {
+      await refresh();
+    }
+  }
+
+  async function login(event) {
+    event.preventDefault();
+    loginError = '';
+    try {
+      await api('login', { password });
+    } catch (e) {
+      loginError = e.message;
+      return;
+    }
+    password = '';
+    dialog.close();
+    await refresh();
+    const next = waiting;
+    waiting = null;
+    if (next) await act(...next);
+  }
+
+  async function logout() {
+    await api('logout', {});
+    await refresh();
+  }
+
+  // Buttons show when actions are switched on and a password exists to guard them.
+  let actions = $derived(!!data && data.actions && data.loginEnabled);
+  let cards = $derived(data ? data.gpus.filter((g) => !host || g.host === host) : []);
+  let unplaced = $derived(
+    data ? data.instances.filter((i) => (!host || i.host === host) && !data.gpus.some((g) => g.uuid === i.gpu)) : []
+  );
+</script>
+
+<main>
+  <header>
+    <div>
+      <h1>nvbars</h1>
+      <p class="muted">
+        {#if data}
+          {data.gpus.length} {data.gpus.length === 1 ? 'GPU' : 'GPUs'} on {data.hosts.length}
+          {data.hosts.length === 1 ? 'host' : 'hosts'} · click a container to highlight it everywhere
+        {:else}
+          Connecting…
+        {/if}
+      </p>
+    </div>
+    {#if data}
+      <nav aria-label="Hosts">
+        <button class="pill" aria-pressed={!host} onclick={() => (host = null)}>All hosts</button>
+        {#each data.hosts as h (h.name)}
+          <button class="pill" class:down={!h.ok} aria-pressed={host === h.name} onclick={() => (host = h.name)}>
+            {h.name}{h.ok ? '' : ' · offline'}
+          </button>
+        {/each}
+        <span class="badge" class:on={actions}>{actions ? 'Actions: on' : 'Read-only'}</span>
+        {#if actions}
+          {#if data.authed}
+            <button class="pill" onclick={logout}>Log out</button>
+          {:else}
+            <button class="pill" onclick={() => dialog.showModal()}>Log in</button>
+          {/if}
+        {/if}
+      </nav>
+    {/if}
+  </header>
+
+  {#if offline}
+    <p class="banner warn" role="alert">Cannot reach the hub. Showing the last data received.</p>
+  {/if}
+  {#if error}
+    <div class="banner warn" role="alert">
+      <span>{error}</span>
+      <button onclick={() => (error = '')}>Dismiss</button>
+    </div>
+  {/if}
+  {#each data?.hosts ?? [] as h (h.name)}
+    {#if !h.ok}
+      <p class="banner warn">{h.name}: {h.error}</p>
+    {/if}
+    {#each h.warnings ?? [] as w}
+      <p class="banner warn">{h.name}: {w}</p>
+    {/each}
+  {/each}
+  {#if focus}
+    <div class="banner">
+      <span class="muted">Highlighting</span>
+      <strong>{focus}</strong>
+      <button class="end" onclick={() => (focus = null)}>Clear</button>
+    </div>
+  {/if}
+
+  <div class="grid">
+    {#each cards as gpu (gpu.uuid)}
+      <Card
+        {gpu}
+        instances={data.instances.filter((i) => i.gpu === gpu.uuid)}
+        colors={data.colors}
+        pulls={data.pulls}
+        history={history[gpu.uuid] ?? []}
+        {focus}
+        {vramFree}
+        {actions}
+        onfocus={(name) => (focus = focus === name ? null : name)}
+        ontogglevram={() => (vramFree = !vramFree)}
+        onaction={act}
+      />
+    {/each}
+  </div>
+
+  {#if unplaced.length}
+    <h2>Ollama instances not tied to a card</h2>
+    <div class="grid">
+      {#each unplaced as instance (instance.name)}
+        <section class="panel">
+          <Models
+            {instance}
+            color={data.colors[instance.container || instance.name]}
+            free={null}
+            {actions}
+            pulls={data.pulls.filter((p) => p.instance === instance.name)}
+            onaction={act}
+          />
+        </section>
+      {/each}
+    </div>
+  {/if}
+
+  {#if data?.lint.length}
+    <section class="panel">
+      <h2>Config checks</h2>
+      {#each data.lint as f}
+        <div class="finding">
+          <span class="level" class:warn={f.level === 'warn'}>{f.level.toUpperCase()}</span>
+          <span><strong>{f.subject}</strong> {f.message}</span>
+        </div>
+      {/each}
+    </section>
+  {/if}
+</main>
+
+<dialog bind:this={dialog} onclose={() => (loginError = '')}>
+  <form onsubmit={login}>
+    <h2>Log in</h2>
+    <label for="password" class="muted">Admin password</label>
+    <input id="password" type="password" autocomplete="current-password" bind:value={password} required />
+    {#if loginError}<span class="warn" role="alert">{loginError}</span>{/if}
+    <div class="buttons">
+      <button type="button" onclick={() => { waiting = null; dialog.close(); }}>Cancel</button>
+      <button type="submit">Log in</button>
+    </div>
+  </form>
+</dialog>
+
+<style>
+  main { max-width: 1440px; margin: 0 auto; padding: 32px 32px 48px; display: flex; flex-direction: column; gap: 20px; }
+  @media (max-width: 600px) { main { padding: 20px 12px 32px; } }
+  header { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px; }
+  h1 { font-size: 26px; letter-spacing: -0.01em; }
+  h2 { font-size: 15px; font-weight: 600; }
+  header p { margin: 4px 0 0; }
+  nav { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .pill { border-radius: 999px; font-size: 13px; color: var(--muted); border-color: #2c3240; }
+  .pill[aria-pressed='true'] { background: var(--track); color: var(--text); }
+  .pill.down { color: var(--warn); }
+  .badge { padding: 6px 12px; border-radius: 999px; border: 1px solid #2c3240; color: var(--muted); font-size: 13px; }
+  .badge.on { border-color: #3a4a2e; color: var(--good); }
+  .banner { margin: 0; display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-radius: 10px; background: var(--card); border: 1px solid var(--line); overflow-wrap: anywhere; }
+  .banner button, .end { margin-left: auto; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(420px, 100%), 1fr)); gap: 20px; align-items: start; }
+  .finding { display: flex; gap: 10px; align-items: baseline; }
+  .level { color: var(--link); font-size: 12px; width: 52px; flex: none; }
+  .level.warn { color: var(--warn); }
+  dialog { background: var(--card); color: var(--text); border: 1px solid var(--line-strong); border-radius: 14px; padding: 20px; width: min(340px, 90vw); }
+  dialog::backdrop { background: rgb(0 0 0 / 0.6); }
+  dialog form { display: flex; flex-direction: column; gap: 12px; }
+  .buttons { display: flex; justify-content: flex-end; gap: 8px; }
+</style>
