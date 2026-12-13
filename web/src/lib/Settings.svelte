@@ -1,7 +1,7 @@
 <script>
   import { api } from './api.js';
 
-  let { authed, loginEnabled, colors, onlogin, onsaved } = $props();
+  let { authed, loginEnabled, actions, colors, onlogin, onsaved } = $props();
 
   let cfg = $state(null);
   let draft = $state(null);
@@ -14,7 +14,7 @@
       const got = await api('settings');
       draft = {
         historyMinutes: got.historyMinutes, eventDays: got.eventDays, sort: got.sort,
-        showStopped: got.showStopped, ollama: structuredClone(got.ollama), colors: structuredClone(got.colors)
+        showStopped: got.showStopped, autoReload: got.autoReload, ollama: structuredClone(got.ollama), colors: structuredClone(got.colors)
       };
       cfg = got;
     } catch (e) {
@@ -51,7 +51,7 @@
 
   let names = $derived(Object.keys(colors).filter((n) => n !== 'host').sort((a, b) => a.localeCompare(b)));
   let dirty = $derived(
-    !!cfg && (draft.historyMinutes !== cfg.historyMinutes || draft.eventDays !== cfg.eventDays || draft.sort !== cfg.sort || draft.showStopped !== cfg.showStopped)
+    !!cfg && (draft.historyMinutes !== cfg.historyMinutes || draft.eventDays !== cfg.eventDays || draft.sort !== cfg.sort || draft.showStopped !== cfg.showStopped || draft.autoReload !== cfg.autoReload)
   );
 </script>
 
@@ -92,6 +92,21 @@
     </fieldset>
 
     <fieldset disabled={!authed}>
+      <legend>Models</legend>
+      <label class="check">
+        <input type="checkbox" bind:checked={draft.autoReload} disabled={!actions} />
+        <span>Reload models that spilled into RAM once the card has room</span>
+      </label>
+      <small class="muted">
+        {#if actions}
+          nvbars unloads the model and loads it again after the room has lasted about a minute and the card is idle (under 10% compute), at most once per 10 minutes per model. A model set to stay loaded stays loaded. The reload resets its context size to Ollama's default, and anything running on that model at that moment is interrupted.
+        {:else}
+          Needs workload actions turned on (NVBARS_ACTIONS=true) and a password, because it unloads and loads models.
+        {/if}
+      </small>
+    </fieldset>
+
+    <fieldset disabled={!authed}>
       <legend>Model history</legend>
       <label>
         <span>Keep events for</span>
@@ -101,7 +116,7 @@
 
     {#if authed}
       <div class="actions">
-        <button disabled={!dirty} onclick={() => save({ historyMinutes: draft.historyMinutes, eventDays: draft.eventDays, sort: draft.sort, showStopped: draft.showStopped })}>Save</button>
+        <button disabled={!dirty} onclick={() => save({ historyMinutes: draft.historyMinutes, eventDays: draft.eventDays, sort: draft.sort, showStopped: draft.showStopped, autoReload: draft.autoReload })}>Save</button>
         {#if msg}<span class="good">{msg}</span>{/if}
         {#if err}<span class="warn" role="alert">{err}</span>{/if}
       </div>

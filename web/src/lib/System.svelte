@@ -126,7 +126,10 @@
   {#if sys.spill.length}
     <div class="spill" role="alert">
       <strong>⚠ Model overflow · {size(spillTotal)} running from RAM on the CPU</strong>
-      <span>Counted in the container's RAM above (amber stripes). Slow until the model fits on the card.</span>
+      <span>
+        Counted in the container's RAM above (amber stripes). Slow until the model fits on the card.
+        {prefs.autoReload ? 'Automatic reload is on: it will be reloaded once there is room and the card is idle.' : 'Automatic reload is off (Settings).'}
+      </span>
       {#each sys.spill as m (m.instance + m.model)}
         <div class="one">
           <span class="mono">{m.model}</span>

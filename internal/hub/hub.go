@@ -130,15 +130,18 @@ type Hub struct {
 	prefs    *settings.Store
 	events   *events.Log
 
-	mu        sync.RWMutex
-	state     State
-	live      []model.Snapshot   // the last snapshot of each reachable host
-	colours   map[string]string  // automatic colours of GPU containers, from the last poll
-	history   map[string][]Point // by GPU UUID
-	pulls     map[string]Pull    // by instance + model
-	prev      map[string]instState
-	notes     map[string]note // instance + model -> what nvbars just did
-	lastPrune time.Time
+	mu          sync.RWMutex
+	state       State
+	live        []model.Snapshot // the last snapshot of each reachable host
+	autoAllowed bool
+	autoAudit   func(instance, model, result string)
+	auto        map[string]*autoState
+	colours     map[string]string  // automatic colours of GPU containers, from the last poll
+	history     map[string][]Point // by GPU UUID
+	pulls       map[string]Pull    // by instance + model
+	prev        map[string]instState
+	notes       map[string]note // instance + model -> what nvbars just did
+	lastPrune   time.Time
 }
 
 // New returns a hub that has not polled yet. Settings and events are kept in
@@ -157,6 +160,7 @@ func New(sources []Source, instances []InstanceConfig, interval time.Duration) *
 		pulls:    map[string]Pull{},
 		prev:     map[string]instState{},
 		notes:    map[string]note{},
+		auto:     map[string]*autoState{},
 	}
 }
 
@@ -259,7 +263,7 @@ func (h *Hub) Poll(ctx context.Context) {
 		instances[i].GPU, instances[i].Host = locate(cfgs[i], cards)
 		instances[i].Source = h.sourceOf(cfgs[i].Name)
 	}
-	h.addSpill(systems, instances, cards)
+	spills := h.addSpill(systems, instances, cards)
 
 	now := time.Now()
 	prefs := h.prefs.Get()
@@ -274,6 +278,7 @@ func (h *Hub) Poll(ctx context.Context) {
 		h.history[c.UUID] = p
 	}
 	h.record(now, instances, cards)
+	h.autoReload(now, spills)
 	if now.Sub(h.lastPrune) > time.Hour {
 		h.lastPrune = now
 		h.events.Prune(time.Duration(prefs.EventDays) * 24 * time.Hour)
@@ -289,6 +294,14 @@ func (h *Hub) Poll(ctx context.Context) {
 		Instances: instances,
 		Lint:      lint.Check(live, instances),
 	}
+}
+
+// spillAt is a spilled model with what the auto-reload needs to decide.
+type spillAt struct {
+	Spill
+	Free     uint64
+	CardUtil int
+	Expires  time.Time
 }
 
 // othersOn lists what holds video memory on a card besides the Ollama server
@@ -323,7 +336,8 @@ func cmpDesc(a, b uint64) int {
 // addSpill notes which loaded models sit partly in RAM, per host, and why:
 // too big for the card, still blocked by something else, or blocked when it
 // loaded by something that has since gone.
-func (h *Hub) addSpill(systems []HostSystem, instances []model.Instance, cards []Card) {
+func (h *Hub) addSpill(systems []HostSystem, instances []model.Instance, cards []Card) []spillAt {
+	var found []spillAt
 	loads := h.events.List(0) // newest first
 	for _, in := range instances {
 		var card *Card
@@ -367,8 +381,12 @@ func (h *Hub) addSpill(systems []HostSystem, instances []model.Instance, cards [
 					systems[i].Spill = append(systems[i].Spill, sp)
 				}
 			}
+			if card != nil {
+				found = append(found, spillAt{Spill: sp, Free: card.MemTotal - min(card.MemTotal, card.MemUsed), CardUtil: card.Util, Expires: m.ExpiresAt})
+			}
 		}
 	}
+	return found
 }
 
 func gbText(b uint64) string { return fmt.Sprintf("%.1f GB", float64(b)/(1<<30)) }
@@ -468,6 +486,8 @@ func (h *Hub) record(now time.Time, instances []model.Instance, cards []Card) {
 			e := base
 			e.Kind, e.Model, e.VRAM, e.Size = events.Unloaded, name, m.SizeVRAM, m.Size
 			switch action, ok := h.takeNote(in.Name, name); {
+			case ok && action == "auto-unload":
+				e.Reason, e.Certain = "unloaded automatically to reload it fully on the GPU", true
 			case ok && action == "unload":
 				e.Reason, e.Certain = "unloaded from nvbars", true
 			case !m.ExpiresAt.IsZero() && !m.ExpiresAt.After(now.Add(h.interval+3*time.Second)):
@@ -485,6 +505,8 @@ func (h *Hub) record(now time.Time, instances []model.Instance, cards []Card) {
 			e := base
 			e.Kind, e.Model, e.VRAM, e.Size = events.Loaded, name, m.SizeVRAM, m.Size
 			switch action, ok := h.takeNote(in.Name, name); {
+			case ok && action == "auto-load":
+				e.Reason, e.Certain = "reloaded automatically now that the card has room", true
 			case ok && action == "load":
 				e.Reason, e.Certain = "loaded from nvbars", true
 			case len(gone) > 0:
@@ -761,6 +783,9 @@ func bucket(p []Point, now time.Time, minutes, n int, interval time.Duration) []
 	flush()
 	return out
 }
+
+// instanceLocked is instance for callers that already hold h.mu.
+func (h *Hub) instanceLocked(name string) (InstanceConfig, bool) { return h.instance(name) }
 
 func (h *Hub) instance(name string) (InstanceConfig, bool) {
 	cfgs := h.configs()

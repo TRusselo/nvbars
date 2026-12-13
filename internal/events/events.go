@@ -12,12 +12,13 @@ import (
 
 // Event kinds.
 const (
-	Loaded   = "loaded"
-	Unloaded = "unloaded"
-	Down     = "instance_down"
-	Up       = "instance_up"
-	Pulled   = "pulled"
-	PullFail = "pull_failed"
+	Loaded     = "loaded"
+	Unloaded   = "unloaded"
+	Down       = "instance_down"
+	Up         = "instance_up"
+	Pulled     = "pulled"
+	PullFail   = "pull_failed"
+	ReloadFail = "reload_failed"
 )
 
 // Other is something else that held video memory on the card at the time.

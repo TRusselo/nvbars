@@ -3,6 +3,7 @@ package hub
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -254,5 +255,59 @@ func TestSpillSaysWhy(t *testing.T) {
 	h.Poll(ctx)
 	if sp := spill(); !sp.Fits || !strings.Contains(sp.Reason, "load it again") || len(sp.Then) != 1 || !sp.Then[0].Gone {
 		t.Fatalf("fits: %+v", sp)
+	}
+}
+
+func TestAutoReloadOnlyWhenAllowedAndIdle(t *testing.T) {
+	const gib = 1 << 30
+	var mu sync.Mutex
+	var calls []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/ps":
+			json.NewEncoder(w).Encode(map[string]any{"models": []ollama.Model{{Name: "big", Size: 6 * gib, SizeVRAM: 4 * gib, ExpiresAt: time.Now().AddDate(300, 0, 0)}}})
+		case "/api/generate":
+			var b map[string]any
+			json.NewDecoder(r.Body).Decode(&b)
+			mu.Lock()
+			calls = append(calls, fmt.Sprint(b["keep_alive"]))
+			mu.Unlock()
+			w.Write([]byte("{}"))
+		default:
+			w.Write([]byte(`{"models":[]}`))
+		}
+	}))
+	defer srv.Close()
+	old := autoSettle
+	autoSettle = 0
+	defer func() { autoSettle = old }()
+
+	run := func(util int, allowed, enabled bool) []string {
+		mu.Lock()
+		calls = nil
+		mu.Unlock()
+		snap := model.Snapshot{Host: "h", GPUs: []model.GPU{{Device: gpu.Device{UUID: "G", MemTotal: 10 * gib, MemUsed: 5 * gib, Util: util},
+			Workloads: []model.Workload{{Name: "oc", Mem: 4 * gib}}}}}
+		h := New([]Source{&liveSource{snap: snap}}, []InstanceConfig{{Name: "ol", URL: srv.URL, Container: "oc"}}, time.Second)
+		h.enableAuto(allowed, nil)
+		h.Settings().Update(func(s *settings.Settings) { s.AutoReload = enabled })
+		h.Poll(context.Background())
+		h.Poll(context.Background())
+		time.Sleep(200 * time.Millisecond)
+		mu.Lock()
+		defer mu.Unlock()
+		return append([]string{}, calls...)
+	}
+	if got := run(0, true, true); len(got) != 2 || got[0] != "0" || got[1] != "-1" {
+		t.Fatalf("idle card, allowed: calls = %v (want unload, then load keeping it loaded)", got)
+	}
+	if got := run(80, true, true); len(got) != 0 {
+		t.Errorf("busy card: %v", got)
+	}
+	if got := run(0, false, true); len(got) != 0 {
+		t.Errorf("actions off: %v", got)
+	}
+	if got := run(0, true, false); len(got) != 0 {
+		t.Errorf("setting off: %v", got)
 	}
 }

@@ -109,6 +109,12 @@ func (c *Client) Load(ctx context.Context, model string) error {
 	return c.generate(ctx, map[string]any{"model": model})
 }
 
+// LoadKeeping warms a model into memory with an explicit keep-alive (for
+// example -1 to keep it loaded for good).
+func (c *Client) LoadKeeping(ctx context.Context, model string, keepAlive any) error {
+	return c.generate(ctx, map[string]any{"model": model, "keep_alive": keepAlive})
+}
+
 // Unload frees a model's memory now.
 func (c *Client) Unload(ctx context.Context, model string) error {
 	return c.generate(ctx, map[string]any{"model": model, "keep_alive": 0})
