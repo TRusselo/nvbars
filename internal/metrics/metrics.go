@@ -102,13 +102,13 @@ func Write(w io.Writer, snaps ...model.Snapshot) {
 
 // WriteInstances emits gauges for Ollama servers and the models loaded in them.
 func WriteInstances(w io.Writer, instances []model.Instance) {
-	fmt.Fprint(w, "# HELP nvbars_loadedModelup 1 if the Ollama server answered.\n# TYPE nvbars_loadedModelup gauge\n")
+	fmt.Fprint(w, "# HELP nvbars_ollama_up 1 if the Ollama server answered.\n# TYPE nvbars_ollama_up gauge\n")
 	for _, in := range instances {
 		up := 0
 		if in.OK {
 			up = 1
 		}
-		fmt.Fprintf(w, "nvbars_loadedModelup%s %d\n", labels("instance", in.Name, "host", in.Host), up)
+		fmt.Fprintf(w, "nvbars_ollama_up%s %d\n", labels("instance", in.Name, "host", in.Host), up)
 	}
 	each := func(name, help string, value func(m loadedModel) float64) {
 		fmt.Fprintf(w, "# HELP %s %s\n# TYPE %s gauge\n", name, help, name)
@@ -119,7 +119,7 @@ func WriteInstances(w io.Writer, instances []model.Instance) {
 			}
 		}
 	}
-	each("nvbars_loadedModelmodel_loaded", "1 for each model in memory.", func(loadedModel) float64 { return 1 })
-	each("nvbars_loadedModelmodel_size_bytes", "Total size of a loaded model.", func(m loadedModel) float64 { return float64(m.Size) })
-	each("nvbars_loadedModelmodel_vram_bytes", "Part of a loaded model in video memory.", func(m loadedModel) float64 { return float64(m.SizeVRAM) })
+	each("nvbars_ollama_model_loaded", "1 for each model in memory.", func(loadedModel) float64 { return 1 })
+	each("nvbars_ollama_model_size_bytes", "Total size of a loaded model.", func(m loadedModel) float64 { return float64(m.Size) })
+	each("nvbars_ollama_model_vram_bytes", "Part of a loaded model in video memory.", func(m loadedModel) float64 { return float64(m.SizeVRAM) })
 }
