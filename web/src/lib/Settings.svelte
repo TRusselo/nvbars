@@ -139,7 +139,7 @@
 
     <fieldset disabled={!authed}>
       <legend>Colours</legend>
-      <p class="muted small">Each container keeps one colour on every card and host. Change one if two look alike.</p>
+      <p class="muted small">Containers that use or can use a GPU keep one colour on every card and host. Change one if two look alike. Other containers are shown in grey.</p>
       <div class="swatches">
         {#each names as n (n)}
           <label class="swatch">

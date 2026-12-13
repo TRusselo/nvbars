@@ -29,12 +29,13 @@ type Settings struct {
 	Sort           string            `json:"sort"`           // "usage" or "name"
 	ShowStopped    bool              `json:"showStopped"`    // list stopped containers that can use a card
 	Ollama         []Endpoint        `json:"ollama"`         // added here, merged with the ones from the environment
-	Colors         map[string]string `json:"colors"`         // container name -> #rrggbb
+	Colors         map[string]string `json:"colors"`         // colours chosen on the settings page: container name -> #rrggbb
+	ColorsVersion  int               `json:"colorsVersion"`  // 2: Colors holds only chosen colours (version 1 also saved automatic ones)
 }
 
 // Default returns the settings used before anything is changed.
 func Default() Settings {
-	return Settings{HistoryMinutes: 60, EventDays: 30, Sort: "usage", ShowStopped: true, Ollama: []Endpoint{}, Colors: map[string]string{}}
+	return Settings{HistoryMinutes: 60, EventDays: 30, Sort: "usage", ShowStopped: true, Ollama: []Endpoint{}, Colors: map[string]string{}, ColorsVersion: 2}
 }
 
 var (
@@ -105,8 +106,12 @@ func Open(path string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
+	st.cur.ColorsVersion = 0 // a file without the field is an old one
 	if err := json.Unmarshal(b, &st.cur); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	if st.cur.ColorsVersion < 2 {
+		st.cur.Colors, st.cur.ColorsVersion = map[string]string{}, 2 // old files saved automatic colours as if chosen
 	}
 	if st.cur.Colors == nil {
 		st.cur.Colors = map[string]string{}

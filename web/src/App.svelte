@@ -187,7 +187,7 @@
     {/if}
   {:else}
   {#if systems.length}
-    <div class="grid">
+    <div class="wide">
       {#each systems as sys (sys.host)}
         <System {sys} colors={data.colors} {focus} {prefs} onfocus={(name) => (focus = focus === name ? null : name)} />
       {/each}
@@ -280,6 +280,7 @@
   .badge.on { border-color: #3a4a2e; color: var(--good); }
   .banner { margin: 0; display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-radius: 10px; background: var(--card); border: 1px solid var(--line); overflow-wrap: anywhere; }
   .banner button, .end { margin-left: auto; }
+  .wide { display: flex; flex-direction: column; gap: 20px; }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(480px, 100%), 1fr)); gap: 20px; align-items: start; }
   .finding { display: flex; gap: 10px; align-items: baseline; }
   .level { color: var(--link); font-size: 12px; width: 52px; flex: none; }

@@ -61,3 +61,15 @@ func TestInvalidChangesAreRejected(t *testing.T) {
 		t.Error("a rejected change leaked through")
 	}
 }
+
+func TestOldFilesLoseAutomaticColours(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	os.WriteFile(path, []byte(`{"historyMinutes":60,"eventDays":30,"sort":"usage","showStopped":true,"ollama":[],"colors":{"sonarr":"#f5b841"}}`), 0o600)
+	st, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(st.Get().Colors) != 0 {
+		t.Fatalf("colours = %v", st.Get().Colors)
+	}
+}

@@ -119,6 +119,7 @@ type Hub struct {
 	mu        sync.RWMutex
 	state     State
 	live      []model.Snapshot   // the last snapshot of each reachable host
+	colours   map[string]string  // automatic colours of GPU containers, from the last poll
 	history   map[string][]Point // by GPU UUID
 	pulls     map[string]Pull    // by instance + model
 	prev      map[string]instState
@@ -263,7 +264,7 @@ func (h *Hub) Poll(ctx context.Context) {
 		h.lastPrune = now
 		h.events.Prune(time.Duration(prefs.EventDays) * 24 * time.Hour)
 	}
-	h.paint(cards, systems, instances)
+	h.colours = colourFor(cards, instances, prefs.Colors)
 	h.live = live
 	h.state = State{
 		Time:      now,
@@ -457,58 +458,49 @@ func locate(cfg InstanceConfig, cards []Card) (uuid, host string) {
 	return "", cfg.Host
 }
 
+// An even set of colours (same lightness and chroma, spread around the hue
+// wheel) so no container looks louder than another. Past these, pick makes up
+// more with the same lightness and chroma.
 var palette = []string{
-	"#f5b841", "#f28fb8", "#6fd3d0", "#e5604d", "#f09a85", "#4cc38a",
-	"#4c9ffe", "#b07cf7", "#c6d65c", "#ff8f3f", "#8fd3ff", "#d98ce8",
-	"#7bd88f", "#ffd27a", "#9fa8ff", "#5fc4a8",
+	"#73aef8", "#e79459", "#58c38f", "#df8ac4", "#b7af47", "#22bedc",
+	"#ef8a82", "#b19af1", "#7fbe71", "#d4a143", "#4db7ee", "#ec88a0",
 }
 
-// paint gives each container a colour that stays the same on every card and
-// host, and across restarts: the choice is saved in the settings. The name's
-// hash picks it; clashes move to the next free colour.
-// Callers hold h.mu.
-func (h *Hub) paint(cards []Card, systems []HostSystem, instances []model.Instance) {
-	var names []string
+// colourFor works out the colour of every container that uses, or can use, a
+// card. Containers that never touch a GPU get none, so the palette is not
+// spread over fifty unrelated names. The choice is made from the sorted names
+// (a name's hash picks its start, clashes move on), so it is the same on every
+// card and host and after a restart while the set of GPU containers is the
+// same. Colours set on the Settings page always win.
+func colourFor(cards []Card, instances []model.Instance, overrides map[string]string) map[string]string {
+	seen := map[string]bool{}
 	for _, c := range cards {
 		for _, a := range c.Assigned {
-			names = append(names, a.Name)
+			seen[a.Name] = true
 		}
 		for _, w := range c.Workloads {
-			names = append(names, w.Name)
-		}
-	}
-	for _, s := range systems {
-		for _, c := range s.Containers {
-			names = append(names, c.Name)
+			seen[w.Name] = true
 		}
 	}
 	for _, in := range instances {
-		names = append(names, cmpName(in))
+		seen[cmpName(in)] = true
 	}
-	slices.Sort(names)
-	names = slices.Compact(names)
-
-	colors := h.prefs.Get().Colors
-	var fresh []string
+	delete(seen, model.HostName)
+	names := slices.Sorted(maps.Keys(seen))
+	out := map[string]string{}
+	used := map[string]bool{}
 	for _, n := range names {
-		if n != model.HostName && colors[n] == "" {
-			fresh = append(fresh, n)
+		if c := overrides[n]; c != "" {
+			out[n], used[strings.ToLower(c)] = c, true
 		}
 	}
-	if len(fresh) > 0 {
-		h.prefs.Update(func(s *settings.Settings) {
-			used := map[string]bool{}
-			for _, c := range s.Colors {
-				used[strings.ToLower(c)] = true
-			}
-			for _, n := range fresh {
-				if s.Colors[n] == "" {
-					c := pick(n, used)
-					s.Colors[n], used[c] = c, true
-				}
-			}
-		})
+	for _, n := range names {
+		if out[n] == "" {
+			c := pick(n, used)
+			out[n], used[c] = c, true
+		}
 	}
+	return out
 }
 
 // pick chooses a colour for name that is not in used, starting from where the
@@ -523,7 +515,7 @@ func pick(name string, used map[string]bool) string {
 		}
 	}
 	for i := 0; ; i++ {
-		c := hslHex(float64((int(f.Sum32())+i*137)%360), 0.62, 0.62)
+		c := hslHex(float64((int(f.Sum32())+i*137)%360), 0.55, 0.68)
 		if !used[c] {
 			return c
 		}
@@ -583,12 +575,19 @@ func (h *Hub) Snapshots() []model.Snapshot {
 
 // State returns the latest state.
 func (h *Hub) State() State {
-	colors := h.prefs.Get().Colors
-	colors[model.HostName] = "#8a93a6"
+	overrides := h.prefs.Get().Colors
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 	s := h.state
-	s.Colors = colors
+	s.Colors = map[string]string{model.HostName: "#8a93a6"}
+	for n, c := range h.colours {
+		s.Colors[n] = c
+	}
+	for n, c := range overrides {
+		if _, gpu := h.colours[n]; gpu {
+			s.Colors[n] = c
+		}
+	}
 	s.Pulls = slices.SortedFunc(maps.Values(h.pulls), func(a, b Pull) int {
 		return strings.Compare(a.Instance+a.Model, b.Instance+b.Model)
 	})
