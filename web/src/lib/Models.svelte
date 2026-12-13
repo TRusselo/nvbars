@@ -1,5 +1,6 @@
 <script>
-  import { gb, unloadsIn, spill } from './format.js';
+  import { gb, size, unloadsIn, spill } from './format.js';
+  import { tip } from './tip.svelte.js';
 
   let { instance, color, free, actions, pulls, onaction } = $props();
 
@@ -21,6 +22,24 @@
     if (name.trim() && (await run('pull', name.trim()))) name = '';
   }
 
+  function modelTip(m, loaded) {
+    const d = m.details ?? {};
+    const rows = [['Size', size(m.size)]];
+    if (loaded) {
+      const out = m.size > m.size_vram;
+      rows.push([out ? '!On the GPU' : 'On the GPU', `${size(m.size_vram)} (${Math.round((m.size_vram * 100) / (m.size || 1))}%)`]);
+      if (out) rows.push(['!On the CPU', size(m.size - m.size_vram)]);
+      if (m.context_length) rows.push(['Context', m.context_length + ' tokens']);
+      rows.push(['Keep-alive', unloadsIn(m.expires_at)]);
+    }
+    if (d.parameter_size) rows.push(['Parameters', d.parameter_size]);
+    if (d.quantization_level) rows.push(['Quantization', d.quantization_level]);
+    if (d.family) rows.push(['Family', d.family]);
+    if (m.digest) rows.push(['Digest', m.digest.slice(0, 12)]);
+    if (!loaded && m.modified_at) rows.push(['Downloaded', new Date(m.modified_at).toLocaleDateString()]);
+    return () => ({ title: m.name, sub: instance.name + ' · Ollama', rows });
+  }
+
   const isLoaded = (m) => instance.loaded.some((l) => l.name === m);
 </script>
 
@@ -34,7 +53,7 @@
       <span class="muted">No models loaded</span>
     {/if}
     {#each instance.loaded as m (m.name)}
-      <div class="loaded">
+      <div class="loaded" use:tip={modelTip(m, true)} role="group" aria-label={m.name}>
         <div class="info">
           <span class="mono">{m.name}</span>
           <span class="sub muted">{gb(m.size_vram)} on GPU · {unloadsIn(m.expires_at)}</span>
@@ -62,7 +81,7 @@
         {#each instance.downloaded as d (d.name)}
           {@const loaded = isLoaded(d.name)}
           {@const fits = free === null || d.size <= free}
-          <div class="item">
+          <div class="item" use:tip={modelTip(d, false)} role="group" aria-label={d.name}>
             <span class="mono model">{d.name}</span>
             <span class="sub muted">{gb(d.size)}</span>
             {#if actions}

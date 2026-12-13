@@ -25,3 +25,27 @@ func TestWrite(t *testing.T) {
 		}
 	}
 }
+
+func TestWriteInstancesAndHost(t *testing.T) {
+	var b strings.Builder
+	Write(&b,
+		model.Snapshot{Host: "a", System: &model.System{CPU: 50, MemUsed: 10, MemTotal: 20}, Containers: []model.ContainerUse{{Name: "x", CPU: 25, Mem: 5}, {Name: "y", CPU: -1}}},
+		model.Snapshot{Host: "b"})
+	WriteInstances(&b, []model.Instance{{Name: "ol", Host: "a", OK: true}})
+	out := b.String()
+	for _, want := range []string{
+		`nvbars_host_cpu_ratio{host="a"} 0.5`,
+		`nvbars_container_cpu_ratio{host="a",container="x"} 0.25`,
+		`nvbars_ollama_up{instance="ol",host="a"} 1`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %s", want)
+		}
+	}
+	if strings.Contains(out, `container="y"} -`) {
+		t.Error("unknown CPU must be left out, not exported as -0.01")
+	}
+	if strings.Count(out, "# TYPE nvbars_gpu_power_watts") != 1 {
+		t.Error("two hosts must share one TYPE line")
+	}
+}

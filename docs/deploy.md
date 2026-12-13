@@ -90,6 +90,8 @@ The dashboard itself (GPU stats, container and model names) is visible without l
 | `NVBARS_ACTIONS` | `false` | Allow load / unload / pull |
 | `NVBARS_PASSWORD` | | Login password for actions |
 | `NVBARS_AUDIT_LOG` | `/data/audit.jsonl` in Docker | Where actions are recorded |
+| `NVBARS_SETTINGS` | `/data/settings.json` in Docker | Options changed on the Settings page: graph length, bar order, Ollama servers added there, colours. Empty keeps them in memory only. |
+| `NVBARS_EVENTS_LOG` | `/data/events.jsonl` in Docker | The model history (loaded, unloaded and why). Empty keeps it in memory only. |
 | `NVBARS_CONFIG` | | Path to a YAML file ([example](config.example.yaml)); variables override it |
 
 Prometheus metrics for the local cards are at `/metrics`.
@@ -99,3 +101,13 @@ Prometheus metrics for the local cards are at `/metrics`.
 **`ERROR: driverInitFileInfo … result=11` / `ERROR: init … result=11` at startup.** Printed once by NVIDIA's `libnvidia-sandboxutils` when it cannot initialise inside a container. NVML carries on without it; if the dashboard shows your cards, ignore it.
 
 **A container has no icon.** nvbars uses the container's `net.unraid.docker.icon` label as is. If that URL no longer works (Unraid may still show its own cached copy), update the Icon URL in the container's template.
+
+## Settings page and model history
+
+Anything that does not have to be in the container's configuration can be changed on the **Settings** page after logging in (set `NVBARS_PASSWORD`): how far back the graphs reach, the order of the bars, whether stopped containers are listed, how long model history is kept, container colours, and extra Ollama servers. Servers given in `NVBARS_OLLAMA` stay read-only there; a name set in both places uses the one from the configuration. Settings are saved in `/data/settings.json`, so keep `/data` on a volume or they are lost with the container.
+
+The **Model history** page lists when each model was loaded or unloaded. Ollama does not report why a model left, so nvbars infers it: an expired keep-alive timer is an *idle timeout*, a model that left while another arrived was *evicted to make room*, and anything else is a *request or restart*. Only unloads and loads done from nvbars are marked as certain.
+
+## CPU, memory and Docker use
+
+Each host also shows its CPU and memory, with each running container's share as a coloured segment (read from the Docker API, read-only). The *Overflow* bar shows models that did not fit in video memory and run from RAM. The `/metrics` endpoint (on the hub, covering every host) also exports these, plus Ollama server and model gauges (`nvbars_ollama_*`).

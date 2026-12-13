@@ -1,10 +1,14 @@
 <script>
   import Card from './lib/Card.svelte';
   import Models from './lib/Models.svelte';
+  import System from './lib/System.svelte';
+  import Events from './lib/Events.svelte';
+  import Settings from './lib/Settings.svelte';
+  import Tip from './lib/Tip.svelte';
   import { api } from './lib/api.js';
 
   const POLL_MS = 2000;
-  const HISTORY_MS = 10000;
+  const HISTORY_MS = 8000;
 
   let data = $state.raw(null);
   let history = $state.raw({});
@@ -29,11 +33,29 @@
 
   async function refreshHistory() {
     if (!data) return;
-    const entries = await Promise.all(
-      data.gpus.map(async (g) => [g.uuid, await api('history?gpu=' + encodeURIComponent(g.uuid)).catch(() => [])])
-    );
-    history = Object.fromEntries(entries);
+    try {
+      history = await api('history');
+    } catch {
+      // keep the graphs we have
+    }
   }
+
+  // The page is one of three, chosen by the part of the address after #.
+  let page = $state(pageOf(location.hash));
+  function pageOf(hash) {
+    return hash === '#/events' ? 'events' : hash === '#/settings' ? 'settings' : 'dashboard';
+  }
+  $effect(() => {
+    const onhash = () => (page = pageOf(location.hash));
+    window.addEventListener('hashchange', onhash);
+    return () => window.removeEventListener('hashchange', onhash);
+  });
+
+  // Draw the graphs against the time of the latest reading, so they scroll.
+  let now = $derived(data ? new Date(data.time).getTime() : Date.now());
+  let prefs = $derived(data?.prefs ?? { historyMinutes: 60, sort: 'usage', showStopped: true });
+  const usageOf = (host) => new Map((data?.systems.find((s) => s.host === host)?.containers ?? []).map((c) => [c.name, c]));
+  let systems = $derived(data ? data.systems.filter((s) => !host || s.host === host) : []);
 
   $effect(() => {
     refresh().then(refreshHistory);
@@ -107,6 +129,11 @@
         {/if}
       </p>
     </div>
+    <nav class="pages" aria-label="Pages">
+      <a href="#/" aria-current={page === 'dashboard' ? 'page' : undefined}>Dashboard</a>
+      <a href="#/events" aria-current={page === 'events' ? 'page' : undefined}>Model history</a>
+      <a href="#/settings" aria-current={page === 'settings' ? 'page' : undefined}>Settings</a>
+    </nav>
     {#if data}
       <nav aria-label="Hosts">
         <button class="pill" aria-pressed={!host} onclick={() => (host = null)}>All hosts</button>
@@ -152,6 +179,20 @@
     </div>
   {/if}
 
+  {#if page === 'events'}
+    <Events colors={data?.colors ?? {}} />
+  {:else if page === 'settings'}
+    {#if data}
+      <Settings authed={data.authed} loginEnabled={data.loginEnabled} colors={data.colors} onlogin={() => dialog.showModal()} onsaved={refresh} />
+    {/if}
+  {:else}
+  {#if systems.length}
+    <div class="grid">
+      {#each systems as sys (sys.host)}
+        <System {sys} colors={data.colors} {focus} {prefs} onfocus={(name) => (focus = focus === name ? null : name)} />
+      {/each}
+    </div>
+  {/if}
   <div class="grid">
     {#each cards as gpu (gpu.uuid)}
       <Card
@@ -160,6 +201,9 @@
         colors={data.colors}
         pulls={data.pulls}
         history={history[gpu.uuid] ?? []}
+        {now}
+        {prefs}
+        usage={usageOf(gpu.host)}
         {focus}
         {vramFree}
         {actions}
@@ -199,7 +243,10 @@
       {/each}
     </section>
   {/if}
+  {/if}
 </main>
+
+<Tip />
 
 <dialog bind:this={dialog} onclose={() => (loginError = '')}>
   <form onsubmit={login}>
@@ -222,6 +269,10 @@
   h2 { font-size: 15px; font-weight: 600; }
   header p { margin: 4px 0 0; }
   nav { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .pages { display: flex; gap: 4px; margin-right: auto; margin-left: 12px; }
+  .pages a { color: var(--muted); text-decoration: none; padding: 6px 12px; border-radius: 8px; font-size: 14px; }
+  .pages a:hover { color: var(--text); }
+  .pages a[aria-current='page'] { background: var(--track); color: var(--text); }
   .pill { border-radius: 999px; font-size: 13px; color: var(--muted); border-color: #2c3240; }
   .pill[aria-pressed='true'] { background: var(--track); color: var(--text); }
   .pill.down { color: var(--warn); }
@@ -229,7 +280,7 @@
   .badge.on { border-color: #3a4a2e; color: var(--good); }
   .banner { margin: 0; display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-radius: 10px; background: var(--card); border: 1px solid var(--line); overflow-wrap: anywhere; }
   .banner button, .end { margin-left: auto; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(420px, 100%), 1fr)); gap: 20px; align-items: start; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(480px, 100%), 1fr)); gap: 20px; align-items: start; }
   .finding { display: flex; gap: 10px; align-items: baseline; }
   .level { color: var(--link); font-size: 12px; width: 52px; flex: none; }
   .level.warn { color: var(--warn); }

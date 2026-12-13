@@ -30,6 +30,7 @@ const (
 type Container struct {
 	ID             string
 	Name           string
+	Image          string
 	Icon           string
 	Self           bool // this is an nvbars container
 	Running        bool
@@ -123,6 +124,7 @@ func (c *Client) inspect(ctx context.Context, id string) (Container, error) {
 		ID     string `json:"Id"`
 		Name   string
 		Config struct {
+			Image  string
 			Env    []string
 			Labels map[string]string
 		}
@@ -138,6 +140,7 @@ func (c *Client) inspect(ctx context.Context, id string) (Container, error) {
 	ct := Container{
 		ID:             in.ID,
 		Name:           strings.TrimPrefix(in.Name, "/"),
+		Image:          in.Config.Image,
 		Icon:           in.Config.Labels[iconLabel],
 		Self:           in.Config.Labels[selfLabel] != "",
 		Running:        in.State.Running,

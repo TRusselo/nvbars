@@ -16,10 +16,21 @@ import (
 // Model is a loaded or downloaded model. SizeVRAM and ExpiresAt are only set
 // for loaded ones.
 type Model struct {
-	Name      string    `json:"name"`
-	Size      uint64    `json:"size"`
-	SizeVRAM  uint64    `json:"size_vram"`
-	ExpiresAt time.Time `json:"expires_at"`
+	Name          string    `json:"name"`
+	Size          uint64    `json:"size"`
+	SizeVRAM      uint64    `json:"size_vram"`
+	ExpiresAt     time.Time `json:"expires_at"`
+	Digest        string    `json:"digest,omitempty"`
+	ContextLength int       `json:"context_length,omitempty"` // loaded models, newer Ollama only
+	ModifiedAt    time.Time `json:"modified_at,omitzero"`     // downloaded models
+	Details       Details   `json:"details"`
+}
+
+// Details describes how a model was built.
+type Details struct {
+	Family            string `json:"family,omitempty"`
+	ParameterSize     string `json:"parameter_size,omitempty"`
+	QuantizationLevel string `json:"quantization_level,omitempty"`
 }
 
 // Progress is one line of a streaming pull.

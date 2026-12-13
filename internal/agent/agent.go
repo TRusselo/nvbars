@@ -25,12 +25,24 @@ type PIDResolver interface {
 	Lookup(pid uint32) string
 }
 
+// UsageSource reports per-container CPU and memory (optional).
+type UsageSource interface {
+	Usage() map[string]docker.Usage
+}
+
+// SystemSource reports host CPU and memory (optional).
+type SystemSource interface {
+	Read() (model.System, error)
+}
+
 // Agent reports on one host.
 type Agent struct {
 	Host   string
 	GPUs   gpu.Collector
 	Docker ContainerLister
 	Procs  PIDResolver
+	Usage  UsageSource  // optional
+	System SystemSource // optional
 }
 
 // Snapshot reads the cards and attributes their use to containers.
@@ -61,18 +73,44 @@ func (a *Agent) Snapshot(ctx context.Context) (model.Snapshot, error) {
 	}
 	grants := map[string][]model.Assigned{} // GPU UUID -> containers allowed
 	for _, c := range containers {
-		if !c.Running || c.Self {
+		if c.Self {
 			continue
 		}
 		spec := assign.Spec{Runtime: c.Runtime, Env: c.Env, DeviceRequests: c.DeviceRequests}
 		for _, g := range assign.Grants(spec, refs) {
-			grants[g.UUID] = append(grants[g.UUID], model.Assigned{Name: c.Name, Via: g.Via, Icon: c.Icon})
+			grants[g.UUID] = append(grants[g.UUID], model.Assigned{Name: c.Name, Via: g.Via, Icon: c.Icon, Image: c.Image, Running: c.Running})
 		}
 	}
 	for _, d := range devices {
 		s.GPUs = append(s.GPUs, a.card(d, byID, grants[d.UUID]))
 	}
+	a.addUsage(&s, containers)
 	return s, nil
+}
+
+// addUsage fills in host and per-container CPU and memory when available.
+func (a *Agent) addUsage(s *model.Snapshot, containers []docker.Container) {
+	if a.System != nil {
+		if sys, err := a.System.Read(); err == nil {
+			s.System = &sys
+		}
+	}
+	if a.Usage == nil {
+		return
+	}
+	use := a.Usage.Usage()
+	for _, c := range containers {
+		if !c.Running || c.Self {
+			continue
+		}
+		u, ok := use[c.ID]
+		cu := model.ContainerUse{Name: c.Name, Image: c.Image, Icon: c.Icon, CPU: -1}
+		if ok {
+			cu.CPU, cu.Mem = u.CPU, u.Mem
+		}
+		s.Containers = append(s.Containers, cu)
+	}
+	slices.SortFunc(s.Containers, func(x, y model.ContainerUse) int { return cmp.Compare(x.Name, y.Name) })
 }
 
 func (a *Agent) card(d gpu.Device, byID map[string]docker.Container, allowed []model.Assigned) model.GPU {
@@ -111,7 +149,7 @@ func (a *Agent) card(d gpu.Device, byID map[string]docker.Container, allowed []m
 
 	listed := map[string]bool{}
 	for _, as := range allowed {
-		as.Active = work[as.Name] != nil
+		as.Active = as.Running && work[as.Name] != nil
 		listed[as.Name] = true
 		g.Assigned = append(g.Assigned, as)
 	}
@@ -125,7 +163,7 @@ func (a *Agent) card(d gpu.Device, byID map[string]docker.Container, allowed []m
 		if w.Name == model.HostName {
 			via = "host"
 		}
-		g.Assigned = append(g.Assigned, model.Assigned{Name: w.Name, Via: via, Active: true})
+		g.Assigned = append(g.Assigned, model.Assigned{Name: w.Name, Via: via, Running: true, Active: true})
 	}
 	return g
 }
