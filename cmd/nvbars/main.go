@@ -17,10 +17,13 @@ import (
 	"github.com/TRusselo/nvbars/internal/config"
 	"github.com/TRusselo/nvbars/internal/demo"
 	"github.com/TRusselo/nvbars/internal/docker"
+	"github.com/TRusselo/nvbars/internal/events"
 	"github.com/TRusselo/nvbars/internal/gpu"
 	"github.com/TRusselo/nvbars/internal/hub"
 	"github.com/TRusselo/nvbars/internal/metrics"
 	"github.com/TRusselo/nvbars/internal/procmap"
+	"github.com/TRusselo/nvbars/internal/settings"
+	"github.com/TRusselo/nvbars/internal/sysinfo"
 	"github.com/TRusselo/nvbars/web"
 )
 
@@ -72,18 +75,23 @@ func main() {
 			log.Fatalf("%v (is the NVIDIA driver available? in Docker, use --gpus all)", err)
 		}
 		defer nv.Close()
-		self := local{&agent.Agent{Host: cfg.Host, GPUs: nv, Docker: docker.New(cfg.DockerSocket), Procs: procmap.Resolver{ProcRoot: "/proc"}}}
+		dc := docker.New(cfg.DockerSocket)
+		stats := dc.NewStatsPoller(cfg.Interval * 2)
+		go stats.Run(ctx)
+		self := local{&agent.Agent{Host: cfg.Host, GPUs: nv, Docker: dc, Procs: procmap.Resolver{ProcRoot: "/proc"}, Usage: stats, System: sysinfo.New()}}
 		sources = append(sources, self)
 		mux.Handle("GET /api/v1/agent/", hub.AgentHandler(self, cfg.Token))
-		mux.HandleFunc("GET /metrics", func(w http.ResponseWriter, r *http.Request) {
-			s, err := self.Snapshot(r.Context())
-			if err != nil {
-				http.Error(w, err.Error(), http.StatusInternalServerError)
-				return
-			}
-			w.Header().Set("Content-Type", "text/plain; version=0.0.4")
-			metrics.Write(w, s)
-		})
+		if cfg.Mode == "agent" { // a hub serves /metrics for every host, and the models
+			mux.HandleFunc("GET /metrics", func(w http.ResponseWriter, r *http.Request) {
+				s, err := self.Snapshot(r.Context())
+				if err != nil {
+					http.Error(w, err.Error(), http.StatusInternalServerError)
+					return
+				}
+				w.Header().Set("Content-Type", "text/plain; version=0.0.4")
+				metrics.Write(w, s)
+			})
+		}
 	}
 
 	if cfg.Mode != "agent" {
@@ -91,6 +99,18 @@ func main() {
 			sources = append(sources, hub.Remote(a.Name, a.URL, a.Token))
 		}
 		h := hub.New(sources, cfg.Ollama, cfg.Interval)
+		prefs, err := settings.Open(cfg.SettingsFile)
+		if err != nil {
+			log.Fatal(err)
+		}
+		evlog, err := events.Open(cfg.EventsLog)
+		if err != nil {
+			log.Fatal(err)
+		}
+		h.UseStores(prefs, evlog)
+		if cfg.SettingsFile == "" {
+			log.Print("NVBARS_SETTINGS is not set, so changes made on the settings page are lost when nvbars restarts")
+		}
 		go h.Run(ctx)
 		a := auth.New(cfg.Password)
 		if cfg.Actions.Workload && !a.Enabled() {

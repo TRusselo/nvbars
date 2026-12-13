@@ -3,17 +3,22 @@ package hub
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"io/fs"
 	"net"
 	"net/http"
 	"os"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/TRusselo/nvbars/internal/auth"
+	"github.com/TRusselo/nvbars/internal/metrics"
 	"github.com/TRusselo/nvbars/internal/ollama"
+	"github.com/TRusselo/nvbars/internal/settings"
 )
 
 // Options configure the HTTP server.
@@ -39,6 +44,14 @@ func NewServer(h *Hub, a *auth.Auth, o Options) http.Handler {
 	mux.HandleFunc("GET /api/v1/lint", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, h.State().Lint)
 	})
+	mux.HandleFunc("GET /metrics", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; version=0.0.4")
+		metrics.Write(w, h.Snapshots()...)
+		metrics.WriteInstances(w, h.State().Instances)
+	})
+	mux.HandleFunc("GET /api/v1/events", s.events)
+	mux.HandleFunc("GET /api/v1/settings", s.getSettings)
+	mux.HandleFunc("PUT /api/v1/settings", s.putSettings)
 	mux.HandleFunc("GET /api/v1/audit", s.audit)
 	mux.HandleFunc("POST /api/v1/login", s.login)
 	mux.HandleFunc("POST /api/v1/logout", func(w http.ResponseWriter, r *http.Request) {
@@ -65,16 +78,129 @@ func fail(w http.ResponseWriter, code int, msg string) {
 }
 
 func (s *server) snapshot(w http.ResponseWriter, r *http.Request) {
+	// The snapshot is public. The preferences in it are display options only.
+	p := s.hub.Settings().Get()
 	writeJSON(w, http.StatusOK, struct {
 		State
-		Authed       bool `json:"authed"`
-		LoginEnabled bool `json:"loginEnabled"`
-		Actions      bool `json:"actions"`
-	}{s.hub.State(), s.auth.Valid(r), s.auth.Enabled(), s.opts.WorkloadActions})
+		Authed       bool  `json:"authed"`
+		LoginEnabled bool  `json:"loginEnabled"`
+		Actions      bool  `json:"actions"`
+		Prefs        prefs `json:"prefs"`
+	}{s.hub.State(), s.auth.Valid(r), s.auth.Enabled(), s.opts.WorkloadActions,
+		prefs{HistoryMinutes: p.HistoryMinutes, Sort: p.Sort, ShowStopped: p.ShowStopped}})
 }
 
+type prefs struct {
+	HistoryMinutes int    `json:"historyMinutes"`
+	Sort           string `json:"sort"`
+	ShowStopped    bool   `json:"showStopped"`
+}
+
+// history returns samples averaged into time-aligned buckets. With ?gpu= it
+// is one card's list; without, an object of lists by card UUID.
+// ?minutes= limits how far back (default: the configured history), ?points=
+// caps the number of points (default 240).
 func (s *server) history(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, s.hub.History(r.URL.Query().Get("gpu"), 120))
+	q := r.URL.Query()
+	minutes := intParam(q.Get("minutes"), s.hub.Settings().Get().HistoryMinutes, 1, 1440)
+	points := intParam(q.Get("points"), 240, 10, 1000)
+	if gpu := q.Get("gpu"); gpu != "" {
+		writeJSON(w, http.StatusOK, s.hub.History(gpu, minutes, points))
+		return
+	}
+	writeJSON(w, http.StatusOK, s.hub.HistoryAll(minutes, points))
+}
+
+func intParam(v string, def, lo, hi int) int {
+	n, err := strconv.Atoi(v)
+	if err != nil {
+		return def
+	}
+	return min(max(n, lo), hi)
+}
+
+// events lists what happened to models, newest first.
+func (s *server) events(w http.ResponseWriter, r *http.Request) {
+	limit := intParam(r.URL.Query().Get("limit"), 200, 1, 2000)
+	writeJSON(w, http.StatusOK, s.hub.Events().List(limit))
+}
+
+// getSettings returns the settings. Ollama URLs may be internal addresses, so
+// only a logged-in viewer sees them.
+func (s *server) getSettings(w http.ResponseWriter, r *http.Request) {
+	cur := s.hub.Settings().Get()
+	if !s.auth.Valid(r) {
+		cur = cur.Redacted()
+	}
+	writeJSON(w, http.StatusOK, struct {
+		settings.Settings
+		Persistent bool             `json:"persistent"`
+		Fixed      []InstanceConfig `json:"fixed"` // set in the container's configuration; not editable here
+		Editable   bool             `json:"editable"`
+	}{cur, s.hub.Settings().Persistent(), redactURLs(s.hub.static, s.auth.Valid(r)), s.auth.Valid(r)})
+}
+
+func redactURLs(in []InstanceConfig, show bool) []InstanceConfig {
+	out := slices.Clone(in)
+	if out == nil {
+		out = []InstanceConfig{}
+	}
+	for i := range out {
+		if !show {
+			out[i].URL = ""
+		}
+	}
+	return out
+}
+
+// putSettings changes the settings listed in the request and leaves the rest.
+func (s *server) putSettings(w http.ResponseWriter, r *http.Request) {
+	if !s.auth.Valid(r) {
+		fail(w, http.StatusUnauthorized, "log in first")
+		return
+	}
+	if !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
+		fail(w, http.StatusUnsupportedMediaType, "send application/json")
+		return
+	}
+	var body settings.Settings
+	var present map[string]json.RawMessage
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 64<<10))
+	if err != nil || json.Unmarshal(raw, &present) != nil || json.Unmarshal(raw, &body) != nil {
+		fail(w, http.StatusBadRequest, "bad JSON")
+		return
+	}
+	for _, e := range body.Ollama {
+		if slices.ContainsFunc(s.hub.static, func(c InstanceConfig) bool { return c.Name == e.Name }) {
+			fail(w, http.StatusConflict, e.Name+" is already set in the container's configuration")
+			return
+		}
+	}
+	got, err := s.hub.Settings().Update(func(c *settings.Settings) {
+		if _, ok := present["historyMinutes"]; ok {
+			c.HistoryMinutes = body.HistoryMinutes
+		}
+		if _, ok := present["eventDays"]; ok {
+			c.EventDays = body.EventDays
+		}
+		if _, ok := present["sort"]; ok {
+			c.Sort = body.Sort
+		}
+		if _, ok := present["showStopped"]; ok {
+			c.ShowStopped = body.ShowStopped
+		}
+		if _, ok := present["ollama"]; ok {
+			c.Ollama = body.Ollama
+		}
+		for k, v := range body.Colors { // "" forgets a colour
+			c.Colors[k] = v
+		}
+	})
+	if err != nil {
+		fail(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, got)
 }
 
 func (s *server) login(w http.ResponseWriter, r *http.Request) {
@@ -170,6 +296,7 @@ func (s *server) action(w http.ResponseWriter, r *http.Request) {
 	if action == "load" {
 		do = c.Load
 	}
+	s.hub.noteAction(cfg.Name, body.Model, action)
 	err := do(ctx, body.Model)
 	finish(err)
 	if err != nil {

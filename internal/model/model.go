@@ -13,10 +13,32 @@ const HostName = "host"
 
 // Snapshot is what one agent reports.
 type Snapshot struct {
-	Host     string    `json:"host"`
-	Time     time.Time `json:"time"`
-	GPUs     []GPU     `json:"gpus"`
-	Warnings []string  `json:"warnings,omitempty"`
+	Host       string         `json:"host"`
+	Time       time.Time      `json:"time"`
+	GPUs       []GPU          `json:"gpus"`
+	System     *System        `json:"system,omitempty"`     // nil if the host's CPU and memory could not be read
+	Containers []ContainerUse `json:"containers,omitempty"` // running containers, with what they use of the host
+	Warnings   []string       `json:"warnings,omitempty"`
+}
+
+// System is the host's CPU and memory.
+type System struct {
+	CPU       float64 `json:"cpu"` // percent of all cores, 0-100; -1 until two readings exist
+	Cores     int     `json:"cores"`
+	Load1     float64 `json:"load1"`
+	MemTotal  uint64  `json:"memTotal"`
+	MemUsed   uint64  `json:"memUsed"` // total minus available, so file cache does not count
+	SwapTotal uint64  `json:"swapTotal"`
+	SwapUsed  uint64  `json:"swapUsed"`
+}
+
+// ContainerUse is one running container's share of the host.
+type ContainerUse struct {
+	Name  string  `json:"name"`
+	Image string  `json:"image,omitempty"`
+	Icon  string  `json:"icon,omitempty"`
+	CPU   float64 `json:"cpu"` // percent of all cores, 0-100; -1 until two readings exist
+	Mem   uint64  `json:"mem"` // bytes, without file cache
 }
 
 // GPU is a card plus who is using it and who could.
@@ -40,15 +62,18 @@ type Workload struct {
 
 // Assigned is a container that can use a card.
 type Assigned struct {
-	Name   string `json:"name"`
-	Via    string `json:"via"` // "all", "UUID", "index N", "count N", "host" or "unlisted"
-	Icon   string `json:"icon,omitempty"`
-	Active bool   `json:"active"`
+	Name    string `json:"name"`
+	Via     string `json:"via"` // "all", "UUID", "index N", "count N", "host" or "unlisted"
+	Icon    string `json:"icon,omitempty"`
+	Image   string `json:"image,omitempty"`
+	Running bool   `json:"running"` // false for a stopped container that is set up to use the card
+	Active  bool   `json:"active"`
 }
 
 // Instance is one Ollama server and its models.
 type Instance struct {
 	Name       string         `json:"name"`
+	Source     string         `json:"source,omitempty"` // "env" if set in the container's configuration, "settings" if added in the UI
 	Host       string         `json:"host,omitempty"`
 	Container  string         `json:"container,omitempty"`
 	GPU        string         `json:"gpu,omitempty"` // UUID of the card it runs on, if known

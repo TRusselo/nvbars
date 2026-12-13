@@ -3,19 +3,20 @@ package hub
 
 import (
 	"context"
+	"fmt"
 	"hash/fnv"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
+	"github.com/TRusselo/nvbars/internal/events"
 	"github.com/TRusselo/nvbars/internal/lint"
 	"github.com/TRusselo/nvbars/internal/model"
 	"github.com/TRusselo/nvbars/internal/ollama"
+	"github.com/TRusselo/nvbars/internal/settings"
 )
-
-// historySpan is how much history is kept in memory for sparklines.
-const historySpan = time.Hour
 
 // Source is one host's snapshot feed, local or remote.
 type Source interface {
@@ -26,10 +27,10 @@ type Source interface {
 // InstanceConfig describes one Ollama server. Ollama does not say which card a
 // model is on, so Container (and optionally Host) link it to one.
 type InstanceConfig struct {
-	Name      string `yaml:"name"`
-	URL       string `yaml:"url"`
-	Container string `yaml:"container"`
-	Host      string `yaml:"host"`
+	Name      string `yaml:"name" json:"name"`
+	URL       string `yaml:"url" json:"url"`
+	Container string `yaml:"container" json:"container"`
+	Host      string `yaml:"host" json:"host"`
 }
 
 // Host is the reachability of one agent.
@@ -56,11 +57,31 @@ type Pull struct {
 	Error    string `json:"error,omitempty"`
 }
 
+// Spill is a model that did not fit in video memory, so part of it sits in
+// the host's RAM and runs on the CPU.
+type Spill struct {
+	Instance  string `json:"instance"`
+	Container string `json:"container,omitempty"`
+	Model     string `json:"model"`
+	Bytes     uint64 `json:"bytes"` // the part outside video memory
+	Size      uint64 `json:"size"`
+}
+
+// HostSystem is a host's CPU and memory, and what the containers on it use.
+type HostSystem struct {
+	Host string `json:"host"`
+	model.System
+	Containers []model.ContainerUse `json:"containers"`
+	Spill      []Spill              `json:"spill"`
+}
+
 // State is everything the UI shows.
 type State struct {
 	Time      time.Time         `json:"time"`
+	Interval  float64           `json:"interval"` // seconds between polls
 	Hosts     []Host            `json:"hosts"`
 	GPUs      []Card            `json:"gpus"`
+	Systems   []HostSystem      `json:"systems"`
 	Instances []model.Instance  `json:"instances"`
 	Colors    map[string]string `json:"colors"`
 	Lint      []model.Finding   `json:"lint"`
@@ -76,30 +97,83 @@ type Point struct {
 	Dec  int    `json:"dec"`
 }
 
-// Hub polls sources and holds the latest state.
-type Hub struct {
-	sources   []Source
-	instances []InstanceConfig
-	interval  time.Duration
-
-	mu      sync.RWMutex
-	state   State
-	history map[string][]Point // by GPU UUID
-	colors  map[string]string
-	pulls   map[string]Pull // by instance + model
+// instState is what the last poll saw of one Ollama server.
+type instState struct {
+	ok     bool
+	loaded map[string]ollama.Model
 }
 
-// New returns a hub that has not polled yet.
+type note struct {
+	action string
+	at     time.Time
+}
+
+// Hub polls sources and holds the latest state.
+type Hub struct {
+	sources  []Source
+	static   []InstanceConfig // from the container's configuration
+	interval time.Duration
+	prefs    *settings.Store
+	events   *events.Log
+
+	mu        sync.RWMutex
+	state     State
+	live      []model.Snapshot   // the last snapshot of each reachable host
+	history   map[string][]Point // by GPU UUID
+	pulls     map[string]Pull    // by instance + model
+	prev      map[string]instState
+	notes     map[string]note // instance + model -> what nvbars just did
+	lastPrune time.Time
+}
+
+// New returns a hub that has not polled yet. Settings and events are kept in
+// memory unless UseStores is called.
 func New(sources []Source, instances []InstanceConfig, interval time.Duration) *Hub {
+	prefs, _ := settings.Open("")
+	ev, _ := events.Open("")
 	return &Hub{
-		sources:   sources,
-		instances: instances,
-		interval:  interval,
-		state:     State{Hosts: []Host{}, GPUs: []Card{}, Instances: []model.Instance{}, Lint: []model.Finding{}},
-		history:   map[string][]Point{},
-		colors:    map[string]string{model.HostName: "#8a93a6"},
-		pulls:     map[string]Pull{},
+		sources:  sources,
+		static:   instances,
+		interval: interval,
+		prefs:    prefs,
+		events:   ev,
+		state:    State{Hosts: []Host{}, GPUs: []Card{}, Systems: []HostSystem{}, Instances: []model.Instance{}, Lint: []model.Finding{}},
+		history:  map[string][]Point{},
+		pulls:    map[string]Pull{},
+		prev:     map[string]instState{},
+		notes:    map[string]note{},
 	}
+}
+
+// UseStores replaces the in-memory settings and event log with durable ones.
+func (h *Hub) UseStores(p *settings.Store, e *events.Log) {
+	h.prefs, h.events = p, e
+}
+
+// Settings returns the store behind the settings page.
+func (h *Hub) Settings() *settings.Store { return h.prefs }
+
+// Events returns the event log.
+func (h *Hub) Events() *events.Log { return h.events }
+
+// configs lists every Ollama server: those from the configuration first, then
+// those added in the UI. A name in the configuration wins.
+func (h *Hub) configs() []InstanceConfig {
+	out := slices.Clone(h.static)
+	for _, e := range h.prefs.Get().Ollama {
+		if slices.ContainsFunc(out, func(c InstanceConfig) bool { return c.Name == e.Name }) {
+			continue
+		}
+		out = append(out, InstanceConfig{Name: e.Name, URL: e.URL, Container: e.Container, Host: e.Host})
+	}
+	return out
+}
+
+func (h *Hub) sourceOf(name string) string {
+	if slices.ContainsFunc(h.static, func(c InstanceConfig) bool { return c.Name == name }) {
+		return "env"
+	}
+	return "settings"
 }
 
 // Run polls until ctx is cancelled.
@@ -121,9 +195,10 @@ func (h *Hub) Run(ctx context.Context) {
 func (h *Hub) Poll(ctx context.Context) {
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
+	cfgs := h.configs()
 	hosts := make([]Host, len(h.sources))
 	snaps := make([]model.Snapshot, len(h.sources))
-	instances := make([]model.Instance, len(h.instances))
+	instances := make([]model.Instance, len(cfgs))
 	var wg sync.WaitGroup
 	for i, s := range h.sources {
 		wg.Go(func() {
@@ -136,13 +211,14 @@ func (h *Hub) Poll(ctx context.Context) {
 			snaps[i] = snap
 		})
 	}
-	for i, cfg := range h.instances {
+	for i, cfg := range cfgs {
 		wg.Go(func() { instances[i] = query(ctx, cfg) })
 	}
 	wg.Wait()
 
 	cards := []Card{}
 	live := []model.Snapshot{}
+	var systems []HostSystem
 	for i, s := range snaps {
 		if !hosts[i].OK {
 			continue
@@ -151,29 +227,68 @@ func (h *Hub) Poll(ctx context.Context) {
 		for _, g := range s.GPUs {
 			cards = append(cards, Card{Host: s.Host, GPU: g})
 		}
+		if s.System != nil || len(s.Containers) > 0 {
+			hs := HostSystem{Host: s.Host, Containers: s.Containers, Spill: []Spill{}}
+			if s.System != nil {
+				hs.System = *s.System
+			} else {
+				hs.System.CPU = -1
+			}
+			if hs.Containers == nil {
+				hs.Containers = []model.ContainerUse{}
+			}
+			systems = append(systems, hs)
+		}
 	}
 	for i := range instances {
-		instances[i].GPU, instances[i].Host = locate(h.instances[i], cards)
+		instances[i].GPU, instances[i].Host = locate(cfgs[i], cards)
+		instances[i].Source = h.sourceOf(cfgs[i].Name)
 	}
+	addSpill(systems, instances)
 
 	now := time.Now()
+	prefs := h.prefs.Get()
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	keep := int(historySpan / h.interval)
+	keep := max(1, int(time.Duration(prefs.HistoryMinutes)*time.Minute/h.interval))
 	for _, c := range cards {
 		p := append(h.history[c.UUID], Point{T: now.Unix(), Util: c.Util, Mem: c.MemUsed, Enc: c.EncUtil, Dec: c.DecUtil})
 		if len(p) > keep {
-			p = p[len(p)-keep:]
+			p = slices.Clone(p[len(p)-keep:])
 		}
 		h.history[c.UUID] = p
 	}
-	h.paint(cards, instances)
+	h.record(now, instances, cards)
+	if now.Sub(h.lastPrune) > time.Hour {
+		h.lastPrune = now
+		h.events.Prune(time.Duration(prefs.EventDays) * 24 * time.Hour)
+	}
+	h.paint(cards, systems, instances)
+	h.live = live
 	h.state = State{
 		Time:      now,
+		Interval:  h.interval.Seconds(),
 		Hosts:     hosts,
 		GPUs:      cards,
+		Systems:   systems,
 		Instances: instances,
 		Lint:      lint.Check(live, instances),
+	}
+}
+
+// addSpill notes which loaded models sit partly in RAM, per host.
+func addSpill(systems []HostSystem, instances []model.Instance) {
+	for _, in := range instances {
+		for _, m := range in.Loaded {
+			if m.Size == 0 || m.SizeVRAM >= m.Size {
+				continue
+			}
+			for i := range systems {
+				if systems[i].Host == in.Host || (in.Host == "" && len(systems) == 1) {
+					systems[i].Spill = append(systems[i].Spill, Spill{Instance: in.Name, Container: in.Container, Model: m.Name, Bytes: m.Size - m.SizeVRAM, Size: m.Size})
+				}
+			}
+		}
 	}
 }
 
@@ -195,6 +310,116 @@ func query(ctx context.Context, cfg InstanceConfig) model.Instance {
 	in.Loaded = append(in.Loaded, loaded...)
 	in.Downloaded = append(in.Downloaded, downloaded...)
 	return in
+}
+
+// noteAction remembers that nvbars is about to load or unload a model, so the
+// event that follows can say so.
+func (h *Hub) noteAction(instance, model, action string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.notes[instance+"\x00"+model] = note{action: action, at: time.Now()}
+}
+
+// takeNote returns and forgets a recent note. Callers hold h.mu.
+func (h *Hub) takeNote(instance, model string) (string, bool) {
+	k := instance + "\x00" + model
+	n, ok := h.notes[k]
+	delete(h.notes, k)
+	if !ok || time.Since(n.at) > 2*time.Minute {
+		return "", false
+	}
+	return n.action, true
+}
+
+// record compares this poll with the last one and logs what changed on each
+// Ollama server. Ollama does not say why a model left, so the reason is
+// worked out from what was seen; Certain is true only for what nvbars did.
+// Callers hold h.mu.
+func (h *Hub) record(now time.Time, instances []model.Instance, cards []Card) {
+	cardName := func(uuid string) string {
+		for _, c := range cards {
+			if c.UUID == uuid {
+				return c.Name
+			}
+		}
+		return ""
+	}
+	for _, in := range instances {
+		cur := instState{ok: in.OK, loaded: map[string]ollama.Model{}}
+		for _, m := range in.Loaded {
+			cur.loaded[m.Name] = m
+		}
+		prev, seen := h.prev[in.Name]
+		h.prev[in.Name] = cur
+		if !seen {
+			continue // first look: nothing to compare with
+		}
+		base := events.Event{Time: now, Instance: in.Name, GPU: in.GPU, Card: cardName(in.GPU), Host: in.Host}
+		switch {
+		case prev.ok && !in.OK:
+			e := base
+			e.Kind, e.Reason, e.Detail = events.Down, "not responding", "Models on it can no longer be seen."
+			h.events.Add(e)
+			continue
+		case !prev.ok && in.OK:
+			e := base
+			e.Kind, e.Reason = events.Up, "responding again"
+			h.events.Add(e)
+			continue
+		case !in.OK:
+			continue
+		}
+		var gone, added []string
+		for name := range prev.loaded {
+			if _, ok := cur.loaded[name]; !ok {
+				gone = append(gone, name)
+			}
+		}
+		for name := range cur.loaded {
+			if _, ok := prev.loaded[name]; !ok {
+				added = append(added, name)
+			}
+		}
+		slices.Sort(gone)
+		slices.Sort(added)
+		for _, name := range gone {
+			m := prev.loaded[name]
+			e := base
+			e.Kind, e.Model, e.VRAM, e.Size = events.Unloaded, name, m.SizeVRAM, m.Size
+			switch action, ok := h.takeNote(in.Name, name); {
+			case ok && action == "unload":
+				e.Reason, e.Certain = "unloaded from nvbars", true
+			case !m.ExpiresAt.IsZero() && !m.ExpiresAt.After(now.Add(h.interval+3*time.Second)):
+				e.Reason = "idle timeout (keep-alive ran out)"
+			case len(added) > 0:
+				e.Reason = "evicted to make room for " + strings.Join(added, ", ")
+				e.Detail = "Ollama keeps only as many models as fit; loading another pushed this one out."
+			default:
+				e.Reason = "unloaded by a request (keep_alive 0) or an Ollama restart"
+			}
+			h.events.Add(e)
+		}
+		for _, name := range added {
+			m := cur.loaded[name]
+			e := base
+			e.Kind, e.Model, e.VRAM, e.Size = events.Loaded, name, m.SizeVRAM, m.Size
+			switch action, ok := h.takeNote(in.Name, name); {
+			case ok && action == "load":
+				e.Reason, e.Certain = "loaded from nvbars", true
+			case len(gone) > 0:
+				e.Reason = "loaded by a request, replacing " + strings.Join(gone, ", ")
+			default:
+				e.Reason = "loaded by a request (first use or a warm-up)"
+			}
+			if m.Size > 0 && m.SizeVRAM < m.Size {
+				e.Detail = fmt.Sprintf("Only %d%% fit in video memory; the rest runs on the CPU.", m.SizeVRAM*100/m.Size)
+			}
+			if m.ContextLength > 0 {
+				e.Detail = strings.TrimSpace(e.Detail + fmt.Sprintf(" Context %d tokens.", m.ContextLength))
+			}
+			h.events.Add(e)
+		}
+	}
 }
 
 // locate finds the card an instance runs on: one its container is using, else
@@ -220,6 +445,11 @@ func locate(cfg InstanceConfig, cards []Card) (uuid, host string) {
 		}
 	}
 	for _, c := range cards {
+		if match(c) && slices.ContainsFunc(c.Assigned, func(a model.Assigned) bool { return a.Name == cfg.Container && a.Running }) {
+			return c.UUID, c.Host
+		}
+	}
+	for _, c := range cards {
 		if match(c) && slices.ContainsFunc(c.Assigned, func(a model.Assigned) bool { return a.Name == cfg.Container }) {
 			return c.UUID, c.Host
 		}
@@ -234,39 +464,106 @@ var palette = []string{
 }
 
 // paint gives each container a colour that stays the same on every card and
-// host. The name's hash picks it; clashes move to the next free colour.
+// host, and across restarts: the choice is saved in the settings. The name's
+// hash picks it; clashes move to the next free colour.
 // Callers hold h.mu.
-func (h *Hub) paint(cards []Card, instances []model.Instance) {
+func (h *Hub) paint(cards []Card, systems []HostSystem, instances []model.Instance) {
 	var names []string
 	for _, c := range cards {
 		for _, a := range c.Assigned {
 			names = append(names, a.Name)
+		}
+		for _, w := range c.Workloads {
+			names = append(names, w.Name)
+		}
+	}
+	for _, s := range systems {
+		for _, c := range s.Containers {
+			names = append(names, c.Name)
 		}
 	}
 	for _, in := range instances {
 		names = append(names, cmpName(in))
 	}
 	slices.Sort(names)
-	used := map[string]bool{}
-	for _, c := range h.colors {
-		used[c] = true
-	}
-	for _, n := range slices.Compact(names) {
-		if h.colors[n] != "" {
-			continue
+	names = slices.Compact(names)
+
+	colors := h.prefs.Get().Colors
+	var fresh []string
+	for _, n := range names {
+		if n != model.HostName && colors[n] == "" {
+			fresh = append(fresh, n)
 		}
-		f := fnv.New32a()
-		f.Write([]byte(n))
-		start := int(f.Sum32() % uint32(len(palette)))
-		pick := palette[start]
-		for i := range palette {
-			if c := palette[(start+i)%len(palette)]; !used[c] {
-				pick = c
-				break
+	}
+	if len(fresh) > 0 {
+		h.prefs.Update(func(s *settings.Settings) {
+			used := map[string]bool{}
+			for _, c := range s.Colors {
+				used[strings.ToLower(c)] = true
 			}
-		}
-		h.colors[n], used[pick] = pick, true
+			for _, n := range fresh {
+				if s.Colors[n] == "" {
+					c := pick(n, used)
+					s.Colors[n], used[c] = c, true
+				}
+			}
+		})
 	}
+}
+
+// pick chooses a colour for name that is not in used, starting from where the
+// name hashes in the palette. Past the palette it makes up new hues.
+func pick(name string, used map[string]bool) string {
+	f := fnv.New32a()
+	f.Write([]byte(name))
+	start := int(f.Sum32() % uint32(len(palette)))
+	for i := range palette {
+		if c := palette[(start+i)%len(palette)]; !used[c] {
+			return c
+		}
+	}
+	for i := 0; ; i++ {
+		c := hslHex(float64((int(f.Sum32())+i*137)%360), 0.62, 0.62)
+		if !used[c] {
+			return c
+		}
+	}
+}
+
+func hslHex(h, s, l float64) string {
+	c := (1 - abs(2*l-1)) * s
+	x := c * (1 - abs(mod(h/60, 2)-1))
+	m := l - c/2
+	var r, g, b float64
+	switch {
+	case h < 60:
+		r, g, b = c, x, 0
+	case h < 120:
+		r, g, b = x, c, 0
+	case h < 180:
+		r, g, b = 0, c, x
+	case h < 240:
+		r, g, b = 0, x, c
+	case h < 300:
+		r, g, b = x, 0, c
+	default:
+		r, g, b = c, 0, x
+	}
+	return fmt.Sprintf("#%02x%02x%02x", int((r+m)*255+.5), int((g+m)*255+.5), int((b+m)*255+.5))
+}
+
+func abs(v float64) float64 {
+	if v < 0 {
+		return -v
+	}
+	return v
+}
+
+func mod(a, b float64) float64 {
+	for a >= b {
+		a -= b
+	}
+	return a
 }
 
 // cmpName is the name an instance is coloured by.
@@ -277,17 +574,23 @@ func cmpName(in model.Instance) string {
 	return in.Name
 }
 
+// Snapshots returns the latest snapshot of each reachable host.
+func (h *Hub) Snapshots() []model.Snapshot {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return slices.Clone(h.live)
+}
+
 // State returns the latest state.
 func (h *Hub) State() State {
+	colors := h.prefs.Get().Colors
+	colors[model.HostName] = "#8a93a6"
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 	s := h.state
-	s.Colors = maps.Clone(h.colors)
+	s.Colors = colors
 	s.Pulls = slices.SortedFunc(maps.Values(h.pulls), func(a, b Pull) int {
-		if a.Instance+a.Model < b.Instance+b.Model {
-			return -1
-		}
-		return 1
+		return strings.Compare(a.Instance+a.Model, b.Instance+b.Model)
 	})
 	if s.Pulls == nil {
 		s.Pulls = []Pull{}
@@ -295,27 +598,86 @@ func (h *Hub) State() State {
 	return s
 }
 
-// History returns a card's samples, thinned to at most n points.
-func (h *Hub) History(uuid string, n int) []Point {
+// History returns a card's samples over the last minutes (0 = everything
+// kept), averaged into at most n time-aligned buckets. Buckets are aligned to
+// the clock, so a sample always lands in the same bucket and the graph scrolls
+// instead of reshuffling.
+func (h *Hub) History(uuid string, minutes, n int) []Point {
 	h.mu.RLock()
-	defer h.mu.RUnlock()
 	p := h.history[uuid]
-	if len(p) <= n || n <= 0 {
-		return append([]Point{}, p...)
-	}
-	out := make([]Point, n)
-	for i := range out {
-		out[i] = p[(i+1)*len(p)/n-1]
+	h.mu.RUnlock()
+	return bucket(p, time.Now(), minutes, n, h.interval)
+}
+
+// HistoryAll returns the history of every card, by UUID.
+func (h *Hub) HistoryAll(minutes, n int) map[string][]Point {
+	h.mu.RLock()
+	ids := slices.Collect(maps.Keys(h.history))
+	h.mu.RUnlock()
+	out := make(map[string][]Point, len(ids))
+	for _, id := range ids {
+		out[id] = h.History(id, minutes, n)
 	}
 	return out
 }
 
+func bucket(p []Point, now time.Time, minutes, n int, interval time.Duration) []Point {
+	out := []Point{}
+	if len(p) == 0 {
+		return out
+	}
+	from := int64(0)
+	if minutes > 0 {
+		from = now.Add(-time.Duration(minutes) * time.Minute).Unix()
+	}
+	span := int64(minutes) * 60
+	if span == 0 {
+		span = p[len(p)-1].T - p[0].T + 1
+	}
+	width := int64(1)
+	if n > 0 {
+		width = (span + int64(n) - 1) / int64(n)
+	}
+	width = max(width, int64(interval/time.Second), 1)
+	type acc struct {
+		util, enc, dec, count int
+		mem                   uint64
+	}
+	var cur acc
+	curKey := int64(-1)
+	flush := func() {
+		if cur.count == 0 {
+			return
+		}
+		c := cur.count
+		out = append(out, Point{T: curKey*width + width/2, Util: cur.util / c, Enc: cur.enc / c, Dec: cur.dec / c, Mem: cur.mem / uint64(c)})
+	}
+	for _, s := range p {
+		k := s.T / width
+		if k*width < from {
+			continue // a bucket cut off at the left edge would wobble as it ages out
+		}
+		if k != curKey {
+			flush()
+			cur, curKey = acc{}, k
+		}
+		cur.util += s.Util
+		cur.enc += s.Enc
+		cur.dec += s.Dec
+		cur.mem += s.Mem
+		cur.count++
+	}
+	flush()
+	return out
+}
+
 func (h *Hub) instance(name string) (InstanceConfig, bool) {
-	i := slices.IndexFunc(h.instances, func(c InstanceConfig) bool { return c.Name == name })
+	cfgs := h.configs()
+	i := slices.IndexFunc(cfgs, func(c InstanceConfig) bool { return c.Name == name })
 	if i < 0 {
 		return InstanceConfig{}, false
 	}
-	return h.instances[i], true
+	return cfgs[i], true
 }
 
 // startPull downloads a model in the background. It reports false if that
@@ -342,10 +704,13 @@ func (h *Hub) startPull(cfg InstanceConfig, name string, done func(error)) bool 
 			set(Pull{Instance: cfg.Name, Model: name, Status: p.Status, Percent: p.Percent()})
 		})
 		end := Pull{Instance: cfg.Name, Model: name, Status: "done", Percent: 100, Done: true}
+		ev := events.Event{Kind: events.Pulled, Instance: cfg.Name, Model: name, Certain: true, Reason: "downloaded from nvbars"}
 		if err != nil {
 			end.Status, end.Percent, end.Error = "failed", 0, err.Error()
+			ev.Kind, ev.Reason, ev.Detail = events.PullFail, "download failed", err.Error()
 		}
 		set(end)
+		h.events.Add(ev)
 		done(err)
 		// Successful pulls show up in the model list; drop the progress row.
 		if err == nil {

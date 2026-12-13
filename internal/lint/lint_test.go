@@ -16,11 +16,11 @@ func card(idx int, name string, as ...model.Assigned) model.GPU {
 func TestCheck(t *testing.T) {
 	snaps := []model.Snapshot{
 		{Host: "two", GPUs: []model.GPU{
-			card(0, "RTX A", model.Assigned{Name: "immich", Via: "index 0"}, model.Assigned{Name: "emby", Via: "all"}),
-			card(1, "RTX B", model.Assigned{Name: "emby", Via: "all"}),
+			card(0, "RTX A", model.Assigned{Name: "immich", Via: "index 0", Running: true}, model.Assigned{Name: "emby", Via: "all", Running: true}),
+			card(1, "RTX B", model.Assigned{Name: "emby", Via: "all", Running: true}),
 		}},
 		// "all" is harmless with a single card
-		{Host: "one", GPUs: []model.GPU{card(0, "RTX C", model.Assigned{Name: "plex", Via: "all"})}},
+		{Host: "one", GPUs: []model.GPU{card(0, "RTX C", model.Assigned{Name: "plex", Via: "all", Running: true})}},
 	}
 	instances := []model.Instance{{Name: "ollama-1", Loaded: []ollama.Model{
 		{Name: "spilled", Size: 4 << 30, SizeVRAM: 3 << 30},
@@ -39,5 +39,28 @@ func TestCheck(t *testing.T) {
 		if got[i].Level != w.level || got[i].Subject != w.subject || !strings.Contains(got[i].Message, w.contains) {
 			t.Errorf("finding %d = %+v, want %+v", i, got[i], w)
 		}
+	}
+}
+
+func TestStoppedContainersAreQuiet(t *testing.T) {
+	snaps := []model.Snapshot{{Host: "h", GPUs: []model.GPU{card(0, "A", model.Assigned{Name: "old", Via: "index 0"})}}}
+	if got := Check(snaps, nil); len(got) != 0 {
+		t.Fatalf("findings = %+v", got)
+	}
+}
+
+func TestUnconfiguredOllama(t *testing.T) {
+	snaps := []model.Snapshot{{Host: "h", Containers: []model.ContainerUse{
+		{Name: "ollama", Image: "ollama/ollama:latest"},
+		{Name: "ollama-2", Image: "docker.io/ollama/ollama"},
+		{Name: "ollama-webui", Image: "ghcr.io/open-webui/open-webui:main"},
+	}}}
+	got := Check(snaps, []model.Instance{{Name: "ollama", Host: "h", Container: "ollama"}})
+	if len(got) != 1 || got[0].Subject != "ollama-2" || !strings.Contains(got[0].Message, "not watching") {
+		t.Fatalf("findings = %+v", got)
+	}
+	// An instance with no container name might be any of them: stay quiet.
+	if got := Check(snaps, []model.Instance{{Name: "x", Host: "h"}}); len(got) != 0 {
+		t.Fatalf("vague instance: %+v", got)
 	}
 }

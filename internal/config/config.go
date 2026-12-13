@@ -29,6 +29,8 @@ type Config struct {
 	Password     string               `yaml:"password"`
 	DockerSocket string               `yaml:"docker_socket"`
 	AuditLog     string               `yaml:"audit_log"`
+	SettingsFile string               `yaml:"settings_file"` // options changed in the UI; empty keeps them in memory
+	EventsLog    string               `yaml:"events_log"`    // model load/unload history; empty keeps it in memory
 	Interval     time.Duration        `yaml:"interval"`
 	Agents       []Agent              `yaml:"agents"`
 	Ollama       []hub.InstanceConfig `yaml:"ollama"`
@@ -56,6 +58,7 @@ func Load(path string, getenv func(string) string) (Config, error) {
 		"NVBARS_MODE": &c.Mode, "NVBARS_LISTEN": &c.Listen, "NVBARS_HOST": &c.Host,
 		"NVBARS_TOKEN": &c.Token, "NVBARS_PASSWORD": &c.Password,
 		"NVBARS_DOCKER_SOCKET": &c.DockerSocket, "NVBARS_AUDIT_LOG": &c.AuditLog,
+		"NVBARS_SETTINGS": &c.SettingsFile, "NVBARS_EVENTS_LOG": &c.EventsLog,
 	} {
 		if v := getenv(name); v != "" {
 			*dst = v

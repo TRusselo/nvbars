@@ -65,10 +65,11 @@ func TestSnapshot(t *testing.T) {
 		t.Errorf("workloads = %+v", g.Workloads)
 	}
 	wantA := []model.Assigned{
-		{Name: "immich", Via: "all"},
-		{Name: "tdarr", Via: "index 0", Active: true},
-		{Name: "ffffffffffff", Via: "unlisted", Active: true},
-		{Name: "host", Via: "host", Active: true},
+		{Name: "immich", Via: "all", Running: true},
+		{Name: "stopped", Via: "all"},
+		{Name: "tdarr", Via: "index 0", Running: true, Active: true},
+		{Name: "ffffffffffff", Via: "unlisted", Running: true, Active: true},
+		{Name: "host", Via: "host", Running: true, Active: true},
 	}
 	if !reflect.DeepEqual(g.Assigned, wantA) {
 		t.Errorf("assigned = %+v", g.Assigned)
@@ -84,7 +85,7 @@ func TestSnapshotHidesItself(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := s.GPUs[0].Assigned; !reflect.DeepEqual(got, []model.Assigned{{Name: "immich", Via: "all"}}) {
+	if got := s.GPUs[0].Assigned; !reflect.DeepEqual(got, []model.Assigned{{Name: "immich", Via: "all", Running: true}}) {
 		t.Errorf("assigned = %+v", got)
 	}
 }

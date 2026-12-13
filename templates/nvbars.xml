@@ -22,7 +22,7 @@
   <ExtraParams>--runtime=nvidia --pid=host</ExtraParams>
   <Config Name="Web UI port" Target="9800" Default="9800" Mode="tcp" Type="Port" Display="always" Required="true" Mask="false" Description="Port for the dashboard. Do not expose it to the internet.">9800</Config>
   <Config Name="Docker socket" Target="/var/run/docker.sock" Default="/var/run/docker.sock" Mode="ro" Type="Path" Display="always" Required="true" Mask="false" Description="Used to read container names and GPU settings. nvbars only sends read requests.">/var/run/docker.sock</Config>
-  <Config Name="Data" Target="/data" Default="/mnt/user/appdata/nvbars" Mode="rw" Type="Path" Display="always" Required="true" Mask="false" Description="Holds the log of actions.">/mnt/user/appdata/nvbars</Config>
+  <Config Name="Data" Target="/data" Default="/mnt/user/appdata/nvbars" Mode="rw" Type="Path" Display="always" Required="true" Mask="false" Description="Holds the log of actions, the model history and the settings made on the Settings page.">/mnt/user/appdata/nvbars</Config>
   <Config Name="GPUs" Target="NVIDIA_VISIBLE_DEVICES" Default="all" Mode="" Type="Variable" Display="always" Required="true" Mask="false" Description="Which cards to show. Leave as all to see every card.">all</Config>
   <Config Name="Server name" Target="NVBARS_HOST" Default="unraid" Mode="" Type="Variable" Display="always" Required="false" Mask="false" Description="This server's name in the dashboard.">unraid</Config>
   <Config Name="Ollama servers" Target="NVBARS_OLLAMA" Default="" Mode="" Type="Variable" Display="always" Required="false" Mask="false" Description="name,url,container - for example: ollama,http://192.168.1.10:11434,ollama (separate several with ;)"></Config>
