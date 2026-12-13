@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/TRusselo/nvbars/internal/events"
+	"github.com/TRusselo/nvbars/internal/gpu"
 	"github.com/TRusselo/nvbars/internal/model"
 	"github.com/TRusselo/nvbars/internal/ollama"
 	"github.com/TRusselo/nvbars/internal/settings"
@@ -200,5 +201,58 @@ func TestOnlyGPUContainersGetColours(t *testing.T) {
 	h.Poll(context.Background())
 	if got := h.State().Colors["emby"]; got != "#112233" {
 		t.Fatalf("chosen colour ignored: %v", got)
+	}
+}
+
+type liveSource struct {
+	mu   sync.Mutex
+	snap model.Snapshot
+}
+
+func (s *liveSource) Name() string { return s.snap.Host }
+func (s *liveSource) Snapshot(context.Context) (model.Snapshot, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.snap, nil
+}
+
+func TestSpillSaysWhy(t *testing.T) {
+	const gib = 1 << 30
+	f := &fakeStates{}
+	srv := httptest.NewServer(f)
+	defer srv.Close()
+	card := func(used uint64, work ...model.Workload) model.Snapshot {
+		return model.Snapshot{Host: "h", System: &model.System{CPU: 1, MemTotal: 1}, GPUs: []model.GPU{{
+			Device: gpu.Device{UUID: "G", MemTotal: 10 * gib, MemUsed: used}, Overhead: gib / 4, Workloads: work}}}
+	}
+	src := &liveSource{snap: card(8*gib, model.Workload{Name: "oc", Mem: 5 * gib}, model.Workload{Name: "frigate", Mem: 3 * gib})}
+	h := New([]Source{src}, []InstanceConfig{{Name: "ol", URL: srv.URL, Container: "oc"}}, 2*time.Second)
+	ctx := context.Background()
+	h.Poll(ctx) // baseline, nothing loaded
+	f.set(ollama.Model{Name: "big", Size: 6 * gib, SizeVRAM: 4 * gib})
+	h.Poll(ctx) // load seen while frigate holds 3 GB
+	h.Poll(ctx)
+	spill := func() Spill {
+		sys := h.State().Systems
+		if len(sys) != 1 || len(sys[0].Spill) != 1 {
+			t.Fatalf("systems = %+v", sys)
+		}
+		return sys[0].Spill[0]
+	}
+	// Card is 9.2 GB used of 10: 0.8 free, needs 2 more.
+	src.mu.Lock()
+	src.snap = card(9*gib, model.Workload{Name: "oc", Mem: 5 * gib}, model.Workload{Name: "frigate", Mem: 3 * gib})
+	src.mu.Unlock()
+	h.Poll(ctx)
+	if sp := spill(); sp.Fits || !strings.Contains(sp.Reason, "Still blocked") || len(sp.Then) != 1 || sp.Then[0].Name != "frigate" || sp.Then[0].Gone {
+		t.Fatalf("blocked: %+v", sp)
+	}
+	// frigate leaves: there is room now, and the banner says what was in the way.
+	src.mu.Lock()
+	src.snap = card(5*gib, model.Workload{Name: "oc", Mem: 5 * gib})
+	src.mu.Unlock()
+	h.Poll(ctx)
+	if sp := spill(); !sp.Fits || !strings.Contains(sp.Reason, "load it again") || len(sp.Then) != 1 || !sp.Then[0].Gone {
+		t.Fatalf("fits: %+v", sp)
 	}
 }

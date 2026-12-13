@@ -125,11 +125,24 @@
   </div>
   {#if sys.spill.length}
     <div class="spill" role="alert">
-      <strong>⚠ Model overflow · {size(spillTotal)} running from RAM</strong>
-      <span>
-        {sys.spill.map((m) => `${m.model} (${size(m.bytes)}, on ${m.instance})`).join(' · ')}
-        did not fit in video memory, so that part runs on the CPU and is slow. It is counted in the container's RAM above and striped.
-      </span>
+      <strong>⚠ Model overflow · {size(spillTotal)} running from RAM on the CPU</strong>
+      <span>Counted in the container's RAM above (amber stripes). Slow until the model fits on the card.</span>
+      {#each sys.spill as m (m.instance + m.model)}
+        <div class="one">
+          <span class="mono">{m.model}</span>
+          <span>{size(m.bytes)} of {size(m.size)} on {m.instance}</span>
+          {#if m.reason}<span class:ok={m.fits}>{m.reason}</span>{/if}
+          {#if m.now?.length}
+            <span class="muted">Holding the card now: {m.now.map((o) => `${o.name} ${size(o.mem)}`).join(', ')}.</span>
+          {/if}
+          {#if m.then?.length}
+            <span class="muted">
+              When it loaded, the card also held:
+              {m.then.map((o) => `${o.name} ${size(o.mem)}${o.gone ? ' (gone now)' : ''}`).join(', ')}.
+            </span>
+          {/if}
+        </div>
+      {/each}
     </div>
   {/if}
   {#if sys.swapTotal && sys.swapUsed > 64 * MB}
@@ -145,5 +158,9 @@
   .stats { display: flex; flex-direction: column; gap: 2px; text-align: right; white-space: nowrap; }
   .bars { display: flex; flex-direction: column; gap: 10px; }
   .spill { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 10px; border: 1px solid #5a4426; background: rgb(243 179 91 / 0.1); color: var(--warn); font-size: 13px; }
-  .spill span { color: #e8cfa3; font-size: 12.5px; }
+  .spill > span { color: #e8cfa3; font-size: 12.5px; }
+  .one { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; padding-top: 6px; border-top: 1px solid #5a4426; font-size: 12.5px; color: #e8cfa3; }
+  .one .mono { color: var(--warn); font-size: 13px; }
+  .one .ok { color: var(--good); }
+  .one .muted { color: #b9a98a; }
 </style>
