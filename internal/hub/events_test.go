@@ -13,6 +13,7 @@ import (
 	"github.com/TRusselo/nvbars/internal/events"
 	"github.com/TRusselo/nvbars/internal/model"
 	"github.com/TRusselo/nvbars/internal/ollama"
+	"github.com/TRusselo/nvbars/internal/settings"
 )
 
 func TestBucketIsAlignedAndStable(t *testing.T) {
@@ -178,12 +179,26 @@ func TestHistoryWithoutGPUListsEveryCard(t *testing.T) {
 	}
 }
 
-func TestStoppedContainerKeepsColour(t *testing.T) {
-	h := New([]Source{source{model.Snapshot{Host: "x", Containers: []model.ContainerUse{{Name: "emby"}}}}}, nil, time.Second)
+func TestOnlyGPUContainersGetColours(t *testing.T) {
+	snap := model.Snapshot{Host: "x",
+		GPUs:       []model.GPU{{Assigned: []model.Assigned{{Name: "emby", Via: "all"}, {Name: "old", Via: "all"}}}},
+		Containers: []model.ContainerUse{{Name: "emby"}, {Name: "sonarr"}, {Name: "radarr"}}}
+	h := New([]Source{source{snap}}, nil, time.Second)
 	h.Poll(context.Background())
-	first := h.State().Colors["emby"]
+	c := h.State().Colors
+	if c["emby"] == "" || c["old"] == "" || c["emby"] == c["old"] {
+		t.Fatalf("colours = %v", c)
+	}
+	if c["sonarr"] != "" || c["radarr"] != "" {
+		t.Fatalf("containers without a GPU must not take a colour: %v", c)
+	}
 	h.Poll(context.Background())
-	if first == "" || h.State().Colors["emby"] != first {
-		t.Fatalf("colour changed: %q -> %q", first, h.State().Colors["emby"])
+	if h.State().Colors["emby"] != c["emby"] {
+		t.Fatal("colour changed between polls")
+	}
+	h.Settings().Update(func(s *settings.Settings) { s.Colors["emby"] = "#112233" })
+	h.Poll(context.Background())
+	if got := h.State().Colors["emby"]; got != "#112233" {
+		t.Fatalf("chosen colour ignored: %v", got)
 	}
 }

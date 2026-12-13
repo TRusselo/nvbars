@@ -16,14 +16,16 @@
         style:width="{s.pct}%"
         style:background={s.color}
         style:opacity={focus && s.name !== focus ? 0.22 : 1}
+        style:color={s.ink}
         aria-label="{s.label}: {s.summary ?? ''}"
         aria-pressed={focus === s.name}
         tabindex={s.plain ? -1 : 0}
         onclick={() => !s.plain && onfocus?.(s.name)}
         use:tip={s.tip}
       >
+        {#if s.stripe}<span class="stripe" style:width="{s.stripe * 100}%"></span>{/if}
         <span class="in">
-          {#if !s.plain}<Icon icon={s.icon} name={s.name} color="rgb(0 0 0 / 0.3)" ink="#fff" size={16} />{/if}
+          {#if !s.plain}<Icon icon={s.icon} name={s.name} color="rgb(0 0 0 / 0.3)" ink={s.ink ? "#fff" : "#fff"} size={16} />{/if}
           <span class="txt">{s.label}</span>
           {#if s.sub}<span class="subtxt">{s.sub}</span>{/if}
         </span>
@@ -51,7 +53,14 @@
   .seg:hover:not(:disabled) { border-color: var(--card); filter: brightness(1.12); }
   .seg.plain { cursor: default; }
   .seg:focus-visible { outline-offset: -2px; }
-  .in { display: flex; align-items: center; gap: 5px; height: 100%; padding: 0 5px; white-space: nowrap; width: 100%; }
+  .seg { position: relative; }
+  /* The part of a segment that is really model overflow: amber stripes at its right end. */
+  .stripe {
+    position: absolute; right: 0; top: 0; bottom: 0; pointer-events: none;
+    background: repeating-linear-gradient(135deg, #f3b35b 0 4px, rgb(16 19 26 / 0.55) 4px 8px);
+    border-left: 2px solid #f3b35b;
+  }
+  .in { position: relative; display: flex; align-items: center; gap: 5px; height: 100%; padding: 0 5px; white-space: nowrap; width: 100%; }
   .txt { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
   .subtxt { display: none; font-weight: 500; opacity: 0.75; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
   @container (min-width: 190px) { .subtxt { display: inline; } }

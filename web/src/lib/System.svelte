@@ -4,69 +4,98 @@
 
   let { sys, colors, focus, onfocus, prefs } = $props();
 
-  const color = (name) => colors[name] || '#8a93a6';
-  const GREY = '#444a58';
   const MB = 2 ** 20;
+  // Only containers that use or can use a GPU have a colour of their own. The
+  // rest are shades of slate, the biggest few named and the tail lumped, so
+  // fifty unrelated containers do not turn the bar into confetti.
+  const SLATE = ['#4f5a72', '#626e88'];
+  const LUMP = '#394052';
+  const REST = '#2b303c';
+  const SHOWN = 5;
+  const LIGHT = '#e6e8ee';
 
-  let prevCPU = [];
-  let prevMem = [];
+  let prev = { cpu: [], mem: [] };
   let byName = $derived(new Map(sys.containers.map((c) => [c.name, c])));
-
-  function ordered(key, prev, weight) {
-    const names = sys.containers.filter((c) => weight(c) > 0).map((c) => c.name);
-    if (prefs.sort === 'name') return names.sort((a, b) => a.localeCompare(b));
-    return stableOrder(prev, names.map((n) => ({ name: n, w: weight(byName.get(n)) })), key === 'cpu' ? 0.3 : 64);
-  }
+  let spillBy = $derived(new Map(sys.spill.map((m) => [m.container || m.instance, 0]).map(([k]) => [k, sys.spill.filter((m) => (m.container || m.instance) === k)])));
 
   function tipFor(c) {
+    const sp = spillBy.get(c.name);
     return () => ({
       title: c.name,
-      color: color(c.name),
+      color: colors[c.name] ?? SLATE[0],
       icon: c.icon,
       sub: c.image,
       rows: [
         ['CPU', c.cpu < 0 ? 'measuring…' : `${pct(c.cpu)} of the host · ${((c.cpu / 100) * sys.cores).toFixed(2)} cores`],
-        ['RAM', `${size(c.mem)} · ${pct((c.mem / sys.memTotal) * 100)} of the host`]
+        ['RAM', `${size(c.mem)} · ${pct((c.mem / sys.memTotal) * 100)} of the host`],
+        ...(sp ? sp.map((m) => ['!Model overflow', `${m.model} · ${size(m.bytes)} runs from this RAM`]) : [])
       ],
-      note: 'Click to highlight everywhere.'
+      note: colors[c.name] ? 'Click to highlight everywhere.' : 'Not using a GPU.'
     });
   }
 
-  let cpuOrder = $derived.by(() => (prevCPU = ordered('cpu', prevCPU, (c) => Math.max(0, c.cpu))));
-  let memOrder = $derived.by(() => (prevMem = ordered('mem', prevMem, (c) => c.mem / MB)));
+  // The share of a container's RAM that is model overflow, for the stripes.
+  function stripeOf(c) {
+    const sp = spillBy.get(c.name);
+    if (!sp || !c.mem) return 0;
+    return Math.min(1, sp.reduce((s, m) => s + m.bytes, 0) / c.mem);
+  }
+
+  // kind: 'cpu' or 'mem'. value: a container's amount. total: what the bar spans.
+  function segments(kind, value, show, total, used) {
+    const items = sys.containers.filter((c) => value(c) > 0);
+    const gpu = items.filter((c) => colors[c.name]);
+    const other = items.filter((c) => !colors[c.name]).sort((a, b) => value(b) - value(a));
+    let order;
+    if (prefs.sort === 'name') order = gpu.map((c) => c.name).sort((a, b) => a.localeCompare(b));
+    else order = stableOrder(prev[kind], gpu.map((c) => ({ name: c.name, w: kind === 'cpu' ? value(c) : value(c) / MB })), kind === 'cpu' ? 0.3 : 64);
+    prev[kind] = order;
+
+    const sum = items.reduce((s, c) => s + value(c), 0);
+    // Container and host readings are taken at slightly different moments.
+    const scale = kind === 'cpu' && sum > used && sum > 0 ? used / sum : 1;
+    const out = [];
+    const seg = (c, color, extra = {}) => ({
+      key: c.name, name: c.name, pct: ((value(c) * scale) / total) * 100, color, label: c.name, sub: show(value(c)), icon: c.icon,
+      summary: show(value(c)), tip: tipFor(c), stripe: kind === 'mem' ? stripeOf(c) : 0, ...extra
+    });
+    for (const n of order) out.push(seg(byName.get(n), colors[n]));
+    other.slice(0, SHOWN).forEach((c, i) => out.push(seg(c, SLATE[i % 2], { ink: LIGHT })));
+    const tail = other.slice(SHOWN);
+    if (tail.length) {
+      const t = tail.reduce((s, c) => s + value(c), 0);
+      out.push({
+        key: ' tail', name: ' tail', plain: true, pct: ((t * scale) / total) * 100, color: LUMP, ink: LIGHT,
+        label: `${tail.length} other containers`, sub: show(t),
+        tip: () => ({
+          title: `${tail.length} other containers`,
+          rows: tail.slice(0, 12).map((c) => [c.name, show(value(c))]),
+          note: tail.length > 12 ? `…and ${tail.length - 12} more. None of them use a GPU.` : 'None of them use a GPU.'
+        })
+      });
+    }
+    return { out, taken: sum * scale };
+  }
 
   let known = $derived(sys.cpu >= 0);
   let cpuSegs = $derived.by(() => {
     if (!known) return [];
-    const parts = cpuOrder.map((n) => byName.get(n));
-    const sum = parts.reduce((s, c) => s + c.cpu, 0);
-    // Container and host readings are taken at slightly different moments.
-    const scale = sum > sys.cpu && sum > 0 ? sys.cpu / sum : 1;
-    const out = parts.map((c) => ({
-      key: c.name, name: c.name, pct: c.cpu * scale, color: color(c.name), label: c.name, sub: pct(c.cpu), icon: c.icon,
-      summary: pct(c.cpu), tip: tipFor(c)
-    }));
-    const rest = sys.cpu - sum * scale;
+    const { out, taken } = segments('cpu', (c) => Math.max(0, c.cpu), pct, 100, sys.cpu);
+    const rest = sys.cpu - taken;
     if (rest >= 0.5) {
       out.push({
-        key: ' host', name: ' host', plain: true, pct: rest, color: GREY, label: 'host, VMs & other',
+        key: ' host', name: ' host', plain: true, pct: rest, color: REST, ink: LIGHT, label: 'host, VMs & other',
         tip: () => ({ title: 'Not in Docker', rows: [['CPU', pct(rest)]], note: 'Unraid itself, virtual machines, the array, and anything else outside containers.' })
       });
     }
     return out;
   });
-
   let memSegs = $derived.by(() => {
-    const parts = memOrder.map((n) => byName.get(n));
-    const sum = parts.reduce((s, c) => s + c.mem, 0);
-    const out = parts.map((c) => ({
-      key: c.name, name: c.name, pct: (c.mem / sys.memTotal) * 100, color: color(c.name), label: c.name, sub: size(c.mem), icon: c.icon,
-      summary: size(c.mem), tip: tipFor(c)
-    }));
-    const rest = sys.memUsed - sum;
+    const { out, taken } = segments('mem', (c) => c.mem, size, sys.memTotal, sys.memUsed);
+    const rest = sys.memUsed - taken;
     if (rest > 0) {
       out.push({
-        key: ' host', name: ' host', plain: true, pct: (rest / sys.memTotal) * 100, color: GREY, label: 'host, VMs & other',
+        key: ' host', name: ' host', plain: true, pct: (rest / sys.memTotal) * 100, color: REST, ink: LIGHT, label: 'host, VMs & other',
         tip: () => ({ title: 'Not in Docker', rows: [['RAM', size(rest)]], note: 'Unraid itself, virtual machines and shared memory. File cache is not counted.' })
       });
     }
@@ -75,21 +104,7 @@
 
   let dockerCPU = $derived(sys.containers.reduce((s, c) => s + Math.max(0, c.cpu), 0));
   let dockerMem = $derived(sys.containers.reduce((s, c) => s + c.mem, 0));
-
-  // Models that did not fit in the card sit here, in the Ollama container's RAM.
   let spillTotal = $derived(sys.spill.reduce((s, m) => s + m.bytes, 0));
-  let spillSegs = $derived(
-    sys.spill.map((m) => ({
-      key: m.instance + m.model, name: m.container || m.instance, pct: (m.bytes / sys.memTotal) * 100, color: '#f3b35b',
-      label: m.model, sub: size(m.bytes), icon: byName.get(m.container)?.icon, summary: size(m.bytes),
-      tip: () => ({
-        title: m.model,
-        sub: `${m.instance} · Ollama`,
-        rows: [['!In RAM instead of VRAM', size(m.bytes)], ['Model size', size(m.size)], ['On the GPU', `${Math.round(((m.size - m.bytes) * 100) / m.size)}%`]],
-        note: 'The part that did not fit in video memory runs on the CPU, which is much slower. Unload something else on the card, or use a smaller model.'
-      })
-    }))
-  );
 </script>
 
 <section class="panel">
@@ -107,15 +122,16 @@
   <div class="bars">
     <Bar label="CPU" value={known ? pct(sys.cpu) : 'measuring…'} segments={cpuSegs} {focus} {onfocus} />
     <Bar label="RAM" value="{size(sys.memUsed)} / {size(sys.memTotal)}" segments={memSegs} {focus} {onfocus} />
-    <Bar
-      label="Overflow"
-      value={spillTotal ? size(spillTotal) : 'none'}
-      segments={spillSegs}
-      {focus}
-      {onfocus}
-      valueTip={() => ({ title: 'Model overflow', note: 'Part of a model that did not fit in video memory and runs from RAM on the CPU. Empty is good.' })}
-    />
   </div>
+  {#if sys.spill.length}
+    <div class="spill" role="alert">
+      <strong>⚠ Model overflow · {size(spillTotal)} running from RAM</strong>
+      <span>
+        {sys.spill.map((m) => `${m.model} (${size(m.bytes)}, on ${m.instance})`).join(' · ')}
+        did not fit in video memory, so that part runs on the CPU and is slow. It is counted in the container's RAM above and striped.
+      </span>
+    </div>
+  {/if}
   {#if sys.swapTotal && sys.swapUsed > 64 * MB}
     <span class="muted small">Swap in use: {size(sys.swapUsed)} of {size(sys.swapTotal)}</span>
   {/if}
@@ -128,4 +144,6 @@
   .small { font-size: 12px; }
   .stats { display: flex; flex-direction: column; gap: 2px; text-align: right; white-space: nowrap; }
   .bars { display: flex; flex-direction: column; gap: 10px; }
+  .spill { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 10px; border: 1px solid #5a4426; background: rgb(243 179 91 / 0.1); color: var(--warn); font-size: 13px; }
+  .spill span { color: #e8cfa3; font-size: 12.5px; }
 </style>
