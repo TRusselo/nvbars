@@ -23,7 +23,7 @@ See [docs/deploy.md](docs/deploy.md).
 mockup:
 ![nvbars showing three GPUs with per-container bars (sample data)](docs/screenshot.png)
 
-V1 actual
+v0.1.0 actual
 <img width="1401" height="1095" alt="Screenshot_20261213_025048" src="https://github.com/user-attachments/assets/618a0cd4-179e-4b6e-8bb8-37cfb1e5531a" />
 
 ## What you get
