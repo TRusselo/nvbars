@@ -38,6 +38,9 @@ type server struct {
 // NewServer returns the hub's HTTP API and UI.
 func NewServer(h *Hub, a *auth.Auth, o Options) http.Handler {
 	s := &server{hub: h, auth: a, opts: o}
+	h.enableAuto(o.WorkloadActions, func(instance, model, result string) {
+		s.record(auditEntry{From: "auto-reload", Action: "reload", Instance: instance, Model: model, Result: result})
+	})
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/snapshot", s.snapshot)
 	mux.HandleFunc("GET /api/v1/history", s.history)
@@ -87,13 +90,14 @@ func (s *server) snapshot(w http.ResponseWriter, r *http.Request) {
 		Actions      bool  `json:"actions"`
 		Prefs        prefs `json:"prefs"`
 	}{s.hub.State(), s.auth.Valid(r), s.auth.Enabled(), s.opts.WorkloadActions,
-		prefs{HistoryMinutes: p.HistoryMinutes, Sort: p.Sort, ShowStopped: p.ShowStopped}})
+		prefs{HistoryMinutes: p.HistoryMinutes, Sort: p.Sort, ShowStopped: p.ShowStopped, AutoReload: p.AutoReload && s.opts.WorkloadActions}})
 }
 
 type prefs struct {
 	HistoryMinutes int    `json:"historyMinutes"`
 	Sort           string `json:"sort"`
 	ShowStopped    bool   `json:"showStopped"`
+	AutoReload     bool   `json:"autoReload"` // on, and actions are allowed
 }
 
 // history returns samples averaged into time-aligned buckets. With ?gpu= it
@@ -185,6 +189,9 @@ func (s *server) putSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		if _, ok := present["sort"]; ok {
 			c.Sort = body.Sort
+		}
+		if _, ok := present["autoReload"]; ok {
+			c.AutoReload = body.AutoReload
 		}
 		if _, ok := present["showStopped"]; ok {
 			c.ShowStopped = body.ShowStopped

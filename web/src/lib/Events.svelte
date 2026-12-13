@@ -15,7 +15,8 @@
     instance_down: ['Ollama down', 'bad'],
     instance_up: ['Ollama back', 'good'],
     pulled: ['Downloaded', 'good'],
-    pull_failed: ['Download failed', 'bad']
+    pull_failed: ['Download failed', 'bad'],
+    reload_failed: ['Reload failed', 'bad']
   };
 
   async function load() {

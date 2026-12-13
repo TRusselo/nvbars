@@ -12,13 +12,20 @@ import (
 
 // Event kinds.
 const (
-	Loaded   = "loaded"
-	Unloaded = "unloaded"
-	Down     = "instance_down"
-	Up       = "instance_up"
-	Pulled   = "pulled"
-	PullFail = "pull_failed"
+	Loaded     = "loaded"
+	Unloaded   = "unloaded"
+	Down       = "instance_down"
+	Up         = "instance_up"
+	Pulled     = "pulled"
+	PullFail   = "pull_failed"
+	ReloadFail = "reload_failed"
 )
+
+// Other is something else that held video memory on the card at the time.
+type Other struct {
+	Name string `json:"name"`
+	Mem  uint64 `json:"mem"`
+}
 
 // Event is one thing that happened.
 type Event struct {
@@ -32,8 +39,9 @@ type Event struct {
 	Reason   string    `json:"reason,omitempty"`
 	Certain  bool      `json:"certain"` // false when nvbars is inferring the reason
 	Detail   string    `json:"detail,omitempty"`
-	VRAM     uint64    `json:"vram,omitempty"` // bytes of the model on the card
-	Size     uint64    `json:"size,omitempty"` // bytes of the whole model
+	VRAM     uint64    `json:"vram,omitempty"`   // bytes of the model on the card
+	Size     uint64    `json:"size,omitempty"`   // bytes of the whole model
+	Others   []Other   `json:"others,omitempty"` // what else held video memory on the card when a model loaded
 }
 
 const maxKept = 5000

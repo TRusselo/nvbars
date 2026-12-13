@@ -28,6 +28,7 @@ type Settings struct {
 	EventDays      int               `json:"eventDays"`      // how long load/unload events are kept
 	Sort           string            `json:"sort"`           // "usage" or "name"
 	ShowStopped    bool              `json:"showStopped"`    // list stopped containers that can use a card
+	AutoReload     bool              `json:"autoReload"`     // reload a model that spilled into RAM once the card has room (needs actions on)
 	Ollama         []Endpoint        `json:"ollama"`         // added here, merged with the ones from the environment
 	Colors         map[string]string `json:"colors"`         // colours chosen on the settings page: container name -> #rrggbb
 	ColorsVersion  int               `json:"colorsVersion"`  // 2: Colors holds only chosen colours (version 1 also saved automatic ones)

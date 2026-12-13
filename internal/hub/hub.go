@@ -2,6 +2,7 @@
 package hub
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"hash/fnv"
@@ -65,6 +66,19 @@ type Spill struct {
 	Model     string `json:"model"`
 	Bytes     uint64 `json:"bytes"` // the part outside video memory
 	Size      uint64 `json:"size"`
+	// Why, as far as nvbars can tell. Fits is true when the card has room now,
+	// so reloading would put the whole model on the GPU.
+	Reason string         `json:"reason,omitempty"`
+	Fits   bool           `json:"fits"`
+	Now    []events.Other `json:"now,omitempty"`  // what holds the card's memory now, besides this server
+	Then   []SpillThen    `json:"then,omitempty"` // what held it when this model loaded
+}
+
+// SpillThen is something that shared the card when the model loaded.
+type SpillThen struct {
+	Name string `json:"name"`
+	Mem  uint64 `json:"mem"`
+	Gone bool   `json:"gone"` // no longer holding memory on the card
 }
 
 // HostSystem is a host's CPU and memory, and what the containers on it use.
@@ -116,15 +130,18 @@ type Hub struct {
 	prefs    *settings.Store
 	events   *events.Log
 
-	mu        sync.RWMutex
-	state     State
-	live      []model.Snapshot   // the last snapshot of each reachable host
-	colours   map[string]string  // automatic colours of GPU containers, from the last poll
-	history   map[string][]Point // by GPU UUID
-	pulls     map[string]Pull    // by instance + model
-	prev      map[string]instState
-	notes     map[string]note // instance + model -> what nvbars just did
-	lastPrune time.Time
+	mu          sync.RWMutex
+	state       State
+	live        []model.Snapshot // the last snapshot of each reachable host
+	autoAllowed bool
+	autoAudit   func(instance, model, result string)
+	auto        map[string]*autoState
+	colours     map[string]string  // automatic colours of GPU containers, from the last poll
+	history     map[string][]Point // by GPU UUID
+	pulls       map[string]Pull    // by instance + model
+	prev        map[string]instState
+	notes       map[string]note // instance + model -> what nvbars just did
+	lastPrune   time.Time
 }
 
 // New returns a hub that has not polled yet. Settings and events are kept in
@@ -143,6 +160,7 @@ func New(sources []Source, instances []InstanceConfig, interval time.Duration) *
 		pulls:    map[string]Pull{},
 		prev:     map[string]instState{},
 		notes:    map[string]note{},
+		auto:     map[string]*autoState{},
 	}
 }
 
@@ -245,7 +263,7 @@ func (h *Hub) Poll(ctx context.Context) {
 		instances[i].GPU, instances[i].Host = locate(cfgs[i], cards)
 		instances[i].Source = h.sourceOf(cfgs[i].Name)
 	}
-	addSpill(systems, instances)
+	spills := h.addSpill(systems, instances, cards)
 
 	now := time.Now()
 	prefs := h.prefs.Get()
@@ -260,6 +278,7 @@ func (h *Hub) Poll(ctx context.Context) {
 		h.history[c.UUID] = p
 	}
 	h.record(now, instances, cards)
+	h.autoReload(now, spills)
 	if now.Sub(h.lastPrune) > time.Hour {
 		h.lastPrune = now
 		h.events.Prune(time.Duration(prefs.EventDays) * 24 * time.Hour)
@@ -277,21 +296,100 @@ func (h *Hub) Poll(ctx context.Context) {
 	}
 }
 
-// addSpill notes which loaded models sit partly in RAM, per host.
-func addSpill(systems []HostSystem, instances []model.Instance) {
+// spillAt is a spilled model with what the auto-reload needs to decide.
+type spillAt struct {
+	Spill
+	Free     uint64
+	CardUtil int
+	Expires  time.Time
+}
+
+// othersOn lists what holds video memory on a card besides the Ollama server
+// itself (its container), and besides model (the one being asked about): the
+// other containers, and the other models loaded in the same server.
+func othersOn(c Card, in model.Instance, except string) []events.Other {
+	var out []events.Other
+	for _, w := range c.Workloads {
+		if w.Mem > 0 && w.Name != in.Container {
+			out = append(out, events.Other{Name: w.Name, Mem: w.Mem})
+		}
+	}
+	for _, m := range in.Loaded {
+		if m.Name != except && m.SizeVRAM > 0 {
+			out = append(out, events.Other{Name: m.Name, Mem: m.SizeVRAM})
+		}
+	}
+	slices.SortFunc(out, func(a, b events.Other) int { return cmp.Or(cmpDesc(a.Mem, b.Mem), strings.Compare(a.Name, b.Name)) })
+	return out
+}
+
+func cmpDesc(a, b uint64) int {
+	switch {
+	case a > b:
+		return -1
+	case a < b:
+		return 1
+	}
+	return 0
+}
+
+// addSpill notes which loaded models sit partly in RAM, per host, and why:
+// too big for the card, still blocked by something else, or blocked when it
+// loaded by something that has since gone.
+func (h *Hub) addSpill(systems []HostSystem, instances []model.Instance, cards []Card) []spillAt {
+	var found []spillAt
+	loads := h.events.List(0) // newest first
 	for _, in := range instances {
+		var card *Card
+		for i := range cards {
+			if cards[i].UUID == in.GPU {
+				card = &cards[i]
+			}
+		}
 		for _, m := range in.Loaded {
 			if m.Size == 0 || m.SizeVRAM >= m.Size {
 				continue
 			}
+			sp := Spill{Instance: in.Name, Container: in.Container, Model: m.Name, Bytes: m.Size - m.SizeVRAM, Size: m.Size}
+			if card != nil {
+				sp.Now = othersOn(*card, in, m.Name)
+				usable := card.MemTotal - min(card.MemTotal, card.Overhead)
+				free := card.MemTotal - min(card.MemTotal, card.MemUsed)
+				var then []events.Other
+				for _, e := range loads {
+					if e.Kind == events.Loaded && e.Instance == in.Name && e.Model == m.Name {
+						then = e.Others
+						break
+					}
+				}
+				for _, o := range then {
+					gone := !slices.ContainsFunc(sp.Now, func(n events.Other) bool { return n.Name == o.Name })
+					sp.Then = append(sp.Then, SpillThen{Name: o.Name, Mem: o.Mem, Gone: gone})
+				}
+				switch {
+				case m.Size > usable:
+					sp.Reason = fmt.Sprintf("The model (%s) is bigger than this card can hold (%s usable), so it can never fit fully.", gbText(m.Size), gbText(usable))
+				case free >= sp.Bytes:
+					sp.Fits = true
+					sp.Reason = fmt.Sprintf("There is room now (%s free on the card). Unload it and load it again to put all of it on the GPU.", gbText(free))
+				default:
+					sp.Reason = fmt.Sprintf("Still blocked: only %s is free on the card and it needs %s more.", gbText(free), gbText(sp.Bytes))
+				}
+			}
 			for i := range systems {
 				if systems[i].Host == in.Host || (in.Host == "" && len(systems) == 1) {
-					systems[i].Spill = append(systems[i].Spill, Spill{Instance: in.Name, Container: in.Container, Model: m.Name, Bytes: m.Size - m.SizeVRAM, Size: m.Size})
+					systems[i].Spill = append(systems[i].Spill, sp)
 				}
+			}
+			if card != nil {
+				found = append(found, spillAt{Spill: sp, Free: card.MemTotal - min(card.MemTotal, card.MemUsed), CardUtil: card.Util, Expires: m.ExpiresAt})
 			}
 		}
 	}
+	return found
 }
+
+func gbText(b uint64) string { return fmt.Sprintf("%.1f GB", float64(b)/(1<<30)) }
 
 func query(ctx context.Context, cfg InstanceConfig) model.Instance {
 	in := model.Instance{Name: cfg.Name, Container: cfg.Container, Loaded: []ollama.Model{}, Downloaded: []ollama.Model{}}
@@ -388,6 +486,8 @@ func (h *Hub) record(now time.Time, instances []model.Instance, cards []Card) {
 			e := base
 			e.Kind, e.Model, e.VRAM, e.Size = events.Unloaded, name, m.SizeVRAM, m.Size
 			switch action, ok := h.takeNote(in.Name, name); {
+			case ok && action == "auto-unload":
+				e.Reason, e.Certain = "unloaded automatically to reload it fully on the GPU", true
 			case ok && action == "unload":
 				e.Reason, e.Certain = "unloaded from nvbars", true
 			case !m.ExpiresAt.IsZero() && !m.ExpiresAt.After(now.Add(h.interval+3*time.Second)):
@@ -405,12 +505,17 @@ func (h *Hub) record(now time.Time, instances []model.Instance, cards []Card) {
 			e := base
 			e.Kind, e.Model, e.VRAM, e.Size = events.Loaded, name, m.SizeVRAM, m.Size
 			switch action, ok := h.takeNote(in.Name, name); {
+			case ok && action == "auto-load":
+				e.Reason, e.Certain = "reloaded automatically now that the card has room", true
 			case ok && action == "load":
 				e.Reason, e.Certain = "loaded from nvbars", true
 			case len(gone) > 0:
 				e.Reason = "loaded by a request, replacing " + strings.Join(gone, ", ")
 			default:
 				e.Reason = "loaded by a request (first use or a warm-up)"
+			}
+			if c := cardByUUID(cards, in.GPU); c != nil {
+				e.Others = othersOn(*c, in, name)
 			}
 			if m.Size > 0 && m.SizeVRAM < m.Size {
 				e.Detail = fmt.Sprintf("Only %d%% fit in video memory; the rest runs on the CPU.", m.SizeVRAM*100/m.Size)
@@ -421,6 +526,15 @@ func (h *Hub) record(now time.Time, instances []model.Instance, cards []Card) {
 			h.events.Add(e)
 		}
 	}
+}
+
+func cardByUUID(cards []Card, uuid string) *Card {
+	for i := range cards {
+		if uuid != "" && cards[i].UUID == uuid {
+			return &cards[i]
+		}
+	}
+	return nil
 }
 
 // locate finds the card an instance runs on: one its container is using, else
@@ -669,6 +783,9 @@ func bucket(p []Point, now time.Time, minutes, n int, interval time.Duration) []
 	flush()
 	return out
 }
+
+// instanceLocked is instance for callers that already hold h.mu.
+func (h *Hub) instanceLocked(name string) (InstanceConfig, bool) { return h.instance(name) }
 
 func (h *Hub) instance(name string) (InstanceConfig, bool) {
 	cfgs := h.configs()

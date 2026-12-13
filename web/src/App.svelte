@@ -53,7 +53,7 @@
 
   // Draw the graphs against the time of the latest reading, so they scroll.
   let now = $derived(data ? new Date(data.time).getTime() : Date.now());
-  let prefs = $derived(data?.prefs ?? { historyMinutes: 60, sort: 'usage', showStopped: true });
+  let prefs = $derived(data?.prefs ?? { historyMinutes: 60, sort: 'usage', showStopped: true, autoReload: false });
   const usageOf = (host) => new Map((data?.systems.find((s) => s.host === host)?.containers ?? []).map((c) => [c.name, c]));
   let systems = $derived(data ? data.systems.filter((s) => !host || s.host === host) : []);
 
@@ -183,7 +183,7 @@
     <Events colors={data?.colors ?? {}} />
   {:else if page === 'settings'}
     {#if data}
-      <Settings authed={data.authed} loginEnabled={data.loginEnabled} colors={data.colors} onlogin={() => dialog.showModal()} onsaved={refresh} />
+      <Settings authed={data.authed} loginEnabled={data.loginEnabled} actions={actions} colors={data.colors} onlogin={() => dialog.showModal()} onsaved={refresh} />
     {/if}
   {:else}
   {#if systems.length}

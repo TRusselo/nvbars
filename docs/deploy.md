@@ -111,3 +111,7 @@ The **Model history** page lists when each model was loaded or unloaded. Ollama 
 ## CPU, memory and Docker use
 
 Each host also shows its CPU and memory, with each running container's share as a coloured segment (read from the Docker API, read-only). The *Overflow* bar shows models that did not fit in video memory and run from RAM. The `/metrics` endpoint (on the hub, covering every host) also exports these, plus Ollama server and model gauges (`nvbars_ollama_*`).
+
+## Automatic reload of overflowed models
+
+A model that did not fit in video memory when it loaded stays partly on the CPU even after the card has room again. With **Reload models that spilled into RAM** switched on (Settings, needs `NVBARS_ACTIONS=true` and a password), nvbars unloads such a model and loads it again once the room has lasted about 45 seconds and the card's compute use is under 10%. It reloads each model at most once per 10 minutes, and retries only if the card has gained room since the last attempt. A model set to stay loaded is loaded with keep-alive `-1` again. The reload uses Ollama's default context size, and anything running on that model at that moment is interrupted. Each reload is written to the audit log and shown in the model history.
