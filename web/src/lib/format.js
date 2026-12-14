@@ -57,3 +57,32 @@ export function stableOrder(prev, items, minStep = 64) {
   }
   return order;
 }
+
+// Copies text and says whether it worked. The Clipboard API only exists on
+// https pages and localhost, and nvbars is usually opened over plain http on
+// a LAN address, so fall back to selecting a hidden field and copying that.
+export async function copyText(text) {
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // fall through to the older method
+  }
+  const box = document.createElement('textarea');
+  box.value = text;
+  box.setAttribute('readonly', '');
+  box.style.cssText = 'position:fixed;top:0;left:0;opacity:0;pointer-events:none';
+  document.body.appendChild(box);
+  box.select();
+  box.setSelectionRange(0, text.length);
+  let ok = false;
+  try {
+    ok = document.execCommand('copy');
+  } catch {
+    ok = false;
+  }
+  box.remove();
+  return ok;
+}

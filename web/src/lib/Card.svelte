@@ -4,22 +4,19 @@
   import Models from './Models.svelte';
   import Icon from './Icon.svelte';
   import { tip } from './tip.svelte.js';
-  import { gb, size, shortName, shortUUID, stableOrder, pct } from './format.js';
+  import { gb, size, shortName, shortUUID, stableOrder, pct, copyText } from './format.js';
 
   let { gpu, instances, colors, pulls, history, now, prefs, usage, focus, vramFree, actions, onfocus, ontogglevram, onaction } = $props();
 
   let copied = $state(false);
 
+  let failed = $state(false);
+
   async function copy() {
-    try {
-      await navigator.clipboard.writeText(gpu.uuid);
-    } catch {
-      // Clipboard needs HTTPS or localhost; show the full ID to copy by hand.
-      window.prompt('GPU UUID', gpu.uuid);
-      return;
-    }
-    copied = true;
-    setTimeout(() => (copied = false), 1500);
+    const ok = await copyText(gpu.uuid);
+    copied = ok;
+    failed = !ok;
+    setTimeout(() => (copied = failed = false), 2000);
   }
 
   const color = (name) => colors[name] || '#8a93a6';
@@ -181,7 +178,7 @@
       <h2>{shortName(gpu.name)}</h2>
       <div class="ids mono small">
         <button class="uuid muted" onclick={copy} title="{gpu.uuid} (click to copy)" aria-label="Copy GPU UUID">
-          {shortUUID(gpu.uuid)} <span class="copied">{copied ? 'copied' : '⧉'}</span>
+          {shortUUID(gpu.uuid)} <span class="copied">{copied ? 'copied' : failed ? 'copy failed, hover for the full ID' : '⧉'}</span>
         </button>
         <span class={narrow ? 'warn' : 'muted'} title={pcieHint}>
           PCIe Gen{gpu.pcieGen} x{gpu.pcieWidth} · max Gen{gpu.pcieMaxGen} x{gpu.pcieMaxWidth}
