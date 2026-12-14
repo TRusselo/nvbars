@@ -156,8 +156,8 @@
               <form onsubmit={saveEdit}>
                 <input bind:value={editing.name} aria-label="Name" required pattern="[A-Za-z0-9][A-Za-z0-9._\-]*" />
                 <input bind:value={editing.url} aria-label="URL" required />
-                <input bind:value={editing.container} placeholder="Container name" aria-label="Container" />
-                <input bind:value={editing.host} placeholder="Host (optional)" aria-label="Host" />
+                <input bind:value={editing.container} placeholder="Docker container name (optional)" aria-label="Docker container name" />
+                <input bind:value={editing.host} placeholder="Host name (optional)" aria-label="Host name" />
                 <span class="row">
                   <button type="submit">Save</button>
                   <button type="button" onclick={() => (editing = null)}>Cancel</button>
@@ -182,11 +182,11 @@
         <form onsubmit={addServer}>
           <input bind:value={adding.name} placeholder="Name, e.g. ollama-2" aria-label="Name" required pattern="[A-Za-z0-9][A-Za-z0-9._\-]*" />
           <input bind:value={adding.url} placeholder="URL, e.g. http://192.168.1.12:11434" aria-label="URL" required />
-          <input bind:value={adding.container} placeholder="Container name (links it to a card)" aria-label="Container" />
-          <input bind:value={adding.host} placeholder="Host (optional)" aria-label="Host" />
+          <input bind:value={adding.container} placeholder="Docker container name (optional: links it to a card)" aria-label="Docker container name" />
+          <input bind:value={adding.host} placeholder="Host name (optional)" aria-label="Host name" />
           <button type="submit">Add</button>
         </form>
-        <small class="muted">The container name is how nvbars knows which card the server runs on, and which models belong to which bar.</small>
+        <small class="muted">Only the name and URL are needed. The Docker container name is optional: it lets nvbars place this server under the card that container uses, so its models show in that container's bar. Leave it empty for a server that isn't a Docker container on a host nvbars watches (for example a remote PC); it is still listed and its models still work. <a href="#/help">More in Help</a>.</small>
       {/if}
     </fieldset>
 
