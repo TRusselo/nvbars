@@ -1,7 +1,14 @@
+{#snippet badge(name)}
+  {@const st = statusOf(name)}
+  {#if st}
+    <span class="status" class:down={!st.ok}>{st.ok ? `reachable · ${st.downloaded.length} models` : 'unreachable: check the address and port'}</span>
+  {/if}
+{/snippet}
+
 <script>
   import { api } from './api.js';
 
-  let { authed, loginEnabled, actions, colors, onlogin, onsaved } = $props();
+  let { authed, loginEnabled, actions, colors, instances = [], onlogin, onsaved } = $props();
 
   let cfg = $state(null);
   let draft = $state(null);
@@ -47,6 +54,17 @@
     await save({ ollama: next });
     if (!err) adding = { name: '', url: '', container: '', host: '' };
   }
+  // The server being edited, by its name when the edit started.
+  let editing = $state(null);
+  const edit = (o) => (editing = { was: o.name, name: o.name, url: o.url, container: o.container ?? '', host: o.host ?? '' });
+  async function saveEdit(event) {
+    event.preventDefault();
+    const { was, ...next } = editing;
+    await save({ ollama: draft.ollama.map((o) => (o.name === was ? next : o)) });
+    if (!err) editing = null;
+  }
+  const statusOf = (name) => instances.find((i) => i.name === name);
+
   const removeServer = (name) => save({ ollama: draft.ollama.filter((o) => o.name !== name) });
 
   let names = $derived(Object.keys(colors).filter((n) => n !== 'host').sort((a, b) => a.localeCompare(b)));
@@ -128,22 +146,42 @@
         {#each cfg.fixed as o (o.name)}
           <li>
             <span><strong>{o.name}</strong> <span class="muted mono small">{o.url}</span></span>
+            {@render badge(o.name)}
             <span class="muted small">{o.container ? 'container ' + o.container : ''} · set in the container's configuration</span>
           </li>
         {/each}
         {#each draft.ollama as o (o.name)}
-          <li>
-            <span><strong>{o.name}</strong> <span class="muted mono small">{o.url || 'hidden until you log in'}</span></span>
-            <span class="muted small">{o.container ? 'container ' + o.container : 'no container set'}{o.host ? ' · host ' + o.host : ''}</span>
-            {#if authed}<button class="small-btn" onclick={() => removeServer(o.name)}>Remove</button>{/if}
-          </li>
+          {#if editing?.was === o.name}
+            <li class="editing">
+              <form onsubmit={saveEdit}>
+                <input bind:value={editing.name} aria-label="Name" required pattern="[A-Za-z0-9][A-Za-z0-9._\-]*" />
+                <input bind:value={editing.url} aria-label="URL" required />
+                <input bind:value={editing.container} placeholder="Container name" aria-label="Container" />
+                <input bind:value={editing.host} placeholder="Host (optional)" aria-label="Host" />
+                <span class="row">
+                  <button type="submit">Save</button>
+                  <button type="button" onclick={() => (editing = null)}>Cancel</button>
+                </span>
+              </form>
+            </li>
+          {:else}
+            <li>
+              <span><strong>{o.name}</strong> <span class="muted mono small">{o.url || 'hidden until you log in'}</span></span>
+              {@render badge(o.name)}
+              <span class="muted small">{o.container ? 'container ' + o.container : 'no container set'}{o.host ? ' · host ' + o.host : ''}</span>
+              {#if authed}
+                <button class="small-btn" onclick={() => edit(o)}>Edit</button>
+                <button class="small-btn" onclick={() => removeServer(o.name)}>Remove</button>
+              {/if}
+            </li>
+          {/if}
         {/each}
         {#if !cfg.fixed.length && !draft.ollama.length}<li class="muted">None yet.</li>{/if}
       </ul>
       {#if authed}
         <form onsubmit={addServer}>
           <input bind:value={adding.name} placeholder="Name, e.g. ollama-2" aria-label="Name" required pattern="[A-Za-z0-9][A-Za-z0-9._\-]*" />
-          <input bind:value={adding.url} placeholder="URL, e.g. http://192.168.1.12:11435" aria-label="URL" required />
+          <input bind:value={adding.url} placeholder="URL, e.g. http://192.168.1.12:11434" aria-label="URL" required />
           <input bind:value={adding.container} placeholder="Container name (links it to a card)" aria-label="Container" />
           <input bind:value={adding.host} placeholder="Host (optional)" aria-label="Host" />
           <button type="submit">Add</button>
@@ -190,6 +228,13 @@
   .servers { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
   .servers li { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; padding: 8px 10px; background: var(--raised); border-radius: 8px; }
   .servers li > :last-child { margin-left: auto; }
+  .servers li > .small-btn:nth-last-child(2) { margin-left: auto; }
+  .servers li > .small-btn:last-child { margin-left: 0; }
+  .status { font-size: 12px; color: var(--good); }
+  .status.down { color: var(--warn); }
+  li.editing { display: block; }
+  li.editing form { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; }
+  .row { display: flex; gap: 8px; }
   .small-btn { font-size: 12px; padding: 3px 10px; min-height: 28px; }
   form { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px; }
   form button { justify-self: start; }
