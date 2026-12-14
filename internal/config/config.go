@@ -30,6 +30,7 @@ type Config struct {
 	DockerSocket string               `yaml:"docker_socket"`
 	AuditLog     string               `yaml:"audit_log"`
 	SettingsFile string               `yaml:"settings_file"` // options changed in the UI; empty keeps them in memory
+	KeysFile     string               `yaml:"keys_file"`     // API keys (hashed); default: apikeys.json next to the settings file
 	EventsLog    string               `yaml:"events_log"`    // model load/unload history; empty keeps it in memory
 	Interval     time.Duration        `yaml:"interval"`
 	Agents       []Agent              `yaml:"agents"`
@@ -58,7 +59,7 @@ func Load(path string, getenv func(string) string) (Config, error) {
 		"NVBARS_MODE": &c.Mode, "NVBARS_LISTEN": &c.Listen, "NVBARS_HOST": &c.Host,
 		"NVBARS_TOKEN": &c.Token, "NVBARS_PASSWORD": &c.Password,
 		"NVBARS_DOCKER_SOCKET": &c.DockerSocket, "NVBARS_AUDIT_LOG": &c.AuditLog,
-		"NVBARS_SETTINGS": &c.SettingsFile, "NVBARS_EVENTS_LOG": &c.EventsLog,
+		"NVBARS_SETTINGS": &c.SettingsFile, "NVBARS_KEYS": &c.KeysFile, "NVBARS_EVENTS_LOG": &c.EventsLog,
 	} {
 		if v := getenv(name); v != "" {
 			*dst = v

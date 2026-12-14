@@ -32,6 +32,7 @@ type Settings struct {
 	Ollama         []Endpoint        `json:"ollama"`         // added here, merged with the ones from the environment
 	Colors         map[string]string `json:"colors"`         // colours chosen on the settings page: container name -> #rrggbb
 	ColorsVersion  int               `json:"colorsVersion"`  // 2: Colors holds only chosen colours (version 1 also saved automatic ones)
+	RequireKey     bool              `json:"requireKey"`     // viewing needs a login or an API key (only enforced when a password is set)
 }
 
 // Default returns the settings used before anything is changed.

@@ -91,10 +91,28 @@ The dashboard itself (GPU stats, container and model names) is visible without l
 | `NVBARS_PASSWORD` | | Login password for actions |
 | `NVBARS_AUDIT_LOG` | `/data/audit.jsonl` in Docker | Where actions are recorded |
 | `NVBARS_SETTINGS` | `/data/settings.json` in Docker | Options changed on the Settings page: graph length, bar order, Ollama servers added there, colours. Empty keeps them in memory only. |
+| `NVBARS_KEYS` | `apikeys.json` beside the settings file | API keys made on the Settings page (only their SHA-256 fingerprints are stored). |
 | `NVBARS_EVENTS_LOG` | `/data/events.jsonl` in Docker | The model history (loaded, unloaded and why). Empty keeps it in memory only. |
 | `NVBARS_CONFIG` | | Path to a YAML file ([example](config.example.yaml)); variables override it |
 
 Prometheus metrics for the local cards are at `/metrics`.
+
+## API keys
+
+Programs (an Unraid dashboard widget, Home Assistant, scripts) use API keys instead of the password. Log in, open **Settings → Access and API keys**, name the key and pick a scope:
+
+- **read**: everything the dashboard shows (`GET /api/v1/snapshot`, `/history`, `/events`, `/lint`, `/metrics`, `/settings`).
+- **actions**: read, plus `POST /api/v1/actions/{unload,load,pull}` when `NVBARS_ACTIONS=true`.
+
+The key (`nvb_…`) is shown once. Send it as `Authorization: Bearer nvb_…`:
+
+```sh
+curl -H "Authorization: Bearer nvb_…" http://192.168.1.12:9800/api/v1/snapshot
+```
+
+Keys cannot change settings or manage keys; that needs a login. Revoking a key takes effect at once. Actions done with a key are logged as `key <name> from <address>`. `GET /api/v1/whoami` tells a program whether its key is accepted.
+
+Viewing is open to anyone who can reach nvbars unless **Require a login or an API key to view** is turned on (it needs `NVBARS_PASSWORD`, so you cannot lock yourself out).
 
 ## Troubleshooting
 

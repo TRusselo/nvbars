@@ -7,6 +7,7 @@
 
 <script>
   import { api } from './api.js';
+  import ApiKeys from './ApiKeys.svelte';
 
   let { authed, loginEnabled, actions, colors, instances = [], onlogin, onsaved } = $props();
 
@@ -138,6 +139,10 @@
         {#if msg}<span class="good">{msg}</span>{/if}
         {#if err}<span class="warn" role="alert">{err}</span>{/if}
       </div>
+    {/if}
+
+    {#if authed}
+      <ApiKeys requireKey={cfg.requireKey} {loginEnabled} onchange={(on) => save({ requireKey: on })} />
     {/if}
 
     <fieldset disabled={!authed}>

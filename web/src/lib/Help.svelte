@@ -63,6 +63,17 @@
   </section>
 
   <section>
+    <h3>Access and API keys</h3>
+    <p>By default anyone who can reach nvbars can view it; changing settings and running actions needs the login password. In Settings you can also require a login to view the dashboard at all (only possible when a password is set).</p>
+    <p>Programs such as the Unraid dashboard widget, Home Assistant or your own scripts use an <strong>API key</strong> instead of the password. Make one in Settings, under "Access and API keys":</p>
+    <ul>
+      <li><strong>Read only</strong>: can view everything the dashboard shows. Use this for widgets.</li>
+      <li><strong>Read + actions</strong>: can also unload, load and pull models, if <code>NVBARS_ACTIONS=true</code>.</li>
+    </ul>
+    <p>The key is shown once; nvbars stores only a fingerprint of it, so a lost key cannot be recovered, only replaced. A program sends it as <code>Authorization: Bearer nvb_…</code>. Keys can never change settings or make other keys. Revoking a key stops it at once, the list shows when each key was last used, and actions name the key that ran them in the action log.</p>
+  </section>
+
+  <section>
     <h3>Several hosts</h3>
     <p>One nvbars is the hub. Other machines run nvbars in agent mode with a token, and the hub lists them in <code>NVBARS_AGENTS</code> as <code>name,url,token</code>, separated by semicolons. The firewall on an agent's machine must allow the hub to reach the agent's port (9800 by default).</p>
   </section>
@@ -75,7 +86,7 @@
       <li><code>NVBARS_PASSWORD</code>: login password for the web UI. <code>NVBARS_TOKEN</code>: shared secret an agent requires.</li>
       <li><code>NVBARS_ACTIONS</code>: <code>true</code> allows unloading, loading and pulling models. Off by default.</li>
       <li><code>NVBARS_OLLAMA</code>: <code>name,url[,container[,host]]</code> entries separated by semicolons. <code>NVBARS_AGENTS</code>: see above.</li>
-      <li><code>NVBARS_SETTINGS</code>, <code>NVBARS_EVENTS_LOG</code>, <code>NVBARS_AUDIT_LOG</code>: where settings, model history and the action log are stored. Put them on a persistent volume such as <code>/data</code>, or they are lost when the container is recreated.</li>
+      <li><code>NVBARS_SETTINGS</code>, <code>NVBARS_EVENTS_LOG</code>, <code>NVBARS_AUDIT_LOG</code>, <code>NVBARS_KEYS</code>: where settings, model history, the action log and API keys are stored (keys default to <code>apikeys.json</code> beside the settings file). Put them on a persistent volume such as <code>/data</code>, or they are lost when the container is recreated.</li>
       <li><code>NVBARS_DOCKER_SOCKET</code>: path to the Docker socket, mounted read-only.</li>
     </ul>
     <p>Prometheus metrics for all hosts are served at <code>/metrics</code>.</p>
