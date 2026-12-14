@@ -4,6 +4,7 @@
   import System from './lib/System.svelte';
   import Events from './lib/Events.svelte';
   import Settings from './lib/Settings.svelte';
+  import Help from './lib/Help.svelte';
   import Tip from './lib/Tip.svelte';
   import { api } from './lib/api.js';
 
@@ -43,7 +44,7 @@
   // The page is one of three, chosen by the part of the address after #.
   let page = $state(pageOf(location.hash));
   function pageOf(hash) {
-    return hash === '#/events' ? 'events' : hash === '#/settings' ? 'settings' : 'dashboard';
+    return hash === '#/events' ? 'events' : hash === '#/settings' ? 'settings' : hash === '#/help' ? 'help' : 'dashboard';
   }
   $effect(() => {
     const onhash = () => (page = pageOf(location.hash));
@@ -133,6 +134,7 @@
       <a href="#/" aria-current={page === 'dashboard' ? 'page' : undefined}>Dashboard</a>
       <a href="#/events" aria-current={page === 'events' ? 'page' : undefined}>Model history</a>
       <a href="#/settings" aria-current={page === 'settings' ? 'page' : undefined}>Settings</a>
+      <a href="#/help" aria-current={page === 'help' ? 'page' : undefined}>Help</a>
     </nav>
     {#if data}
       <nav aria-label="Hosts">
@@ -181,6 +183,8 @@
 
   {#if page === 'events'}
     <Events colors={data?.colors ?? {}} />
+  {:else if page === 'help'}
+    <Help />
   {:else if page === 'settings'}
     {#if data}
       <Settings authed={data.authed} loginEnabled={data.loginEnabled} actions={actions} instances={data.instances} colors={data.colors} onlogin={() => dialog.showModal()} onsaved={refresh} />
