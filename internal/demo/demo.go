@@ -8,6 +8,7 @@ import (
 	"math/rand/v2"
 	"net"
 	"net/http"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -19,6 +20,7 @@ import (
 	"github.com/TRusselo/nvbars/internal/hub"
 	nvmodel "github.com/TRusselo/nvbars/internal/model"
 	"github.com/TRusselo/nvbars/internal/ollama"
+	"github.com/TRusselo/nvbars/internal/unraid"
 )
 
 const (
@@ -130,11 +132,15 @@ func (h *host) plain(name, image string, cpu float64, memMB uint64) {
 
 func (h *host) Lookup(pid uint32) string { return h.owner[pid] }
 
+var demoPorts = map[string]string{"ollama-1": "11434", "ollama-2": "11435", "emby": "8096", "frigate": "5000", "immich": "2283", "tdarr": "8265"}
+
 // add registers a container pinned by devices; "service" and "" mean no Docker settings.
 func (h *host) add(name, image, devices string, cpu float64, memMB uint64) {
 	h.containers = append(h.containers, docker.Container{
 		ID: name, Name: name, Image: image, Running: true, Runtime: "nvidia",
 		Env: []string{"NVIDIA_VISIBLE_DEVICES=" + devices},
+		// As if from Unraid templates; the links point at the viewer's host.
+		Managed: "dockerman", WebUI: "http://[IP]:" + demoPorts[name] + "/",
 	})
 	h.usage[name] = docker.Usage{CPU: cpu, Mem: memMB * mb}
 }
@@ -338,9 +344,20 @@ func New() (*Demo, error) {
 			go http.Serve(l, r)
 			d.Instances = append(d.Instances, hub.InstanceConfig{Name: r.container, URL: "http://" + l.Addr().String(), Container: r.container, Host: name})
 		}
-		d.Agents = append(d.Agents, &agent.Agent{Host: name, GPUs: h, Docker: h, Procs: h, Usage: h, System: h})
+		d.Agents = append(d.Agents, &agent.Agent{Host: name, GPUs: h, Docker: h, Procs: h, Usage: h, System: h, Unraid: demoUnraid()})
 	}
 	slices.SortFunc(d.Agents, func(a, b *agent.Agent) int { return strings.Compare(b.Host, a.Host) })
 	slices.SortFunc(d.Instances, func(a, b hub.InstanceConfig) int { return strings.Compare(a.Name, b.Name) })
 	return d, nil
+}
+
+// demoUnraid fakes Unraid's update checks: Frigate has an update waiting.
+func demoUnraid() *unraid.Info {
+	f, err := os.CreateTemp("", "nvbars-demo-update-status-*.json")
+	if err != nil {
+		return nil
+	}
+	f.WriteString(`{"ghcr.io/blakeblackshear/frigate:stable":{"status":"false"},"emby/embyserver:latest":{"status":"true"}}`)
+	f.Close()
+	return &unraid.Info{UpdateStatus: f.Name()}
 }

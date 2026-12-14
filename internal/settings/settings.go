@@ -32,6 +32,7 @@ type Settings struct {
 	Ollama         []Endpoint        `json:"ollama"`         // added here, merged with the ones from the environment
 	Colors         map[string]string `json:"colors"`         // colours chosen on the settings page: container name -> #rrggbb
 	ColorsVersion  int               `json:"colorsVersion"`  // 2: Colors holds only chosen colours (version 1 also saved automatic ones)
+	UnraidURL      string            `json:"unraidUrl"`      // Unraid's web UI, for "Edit in Unraid" links; empty: this page's host on the same scheme
 	RequireKey     bool              `json:"requireKey"`     // viewing needs a login or an API key (only enforced when a password is set)
 }
 
@@ -74,6 +75,12 @@ func (s Settings) Validate() error {
 		}
 		if len(e.Container) > 100 || len(e.Host) > 100 {
 			return fmt.Errorf("%s: container or host name too long", e.Name)
+		}
+	}
+	if s.UnraidURL != "" {
+		u, err := url.Parse(s.UnraidURL)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil || len(s.UnraidURL) > 200 {
+			return errors.New("the Unraid address must look like http://192.168.1.12")
 		}
 	}
 	if len(s.Colors) > 500 {

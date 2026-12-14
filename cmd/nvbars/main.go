@@ -6,12 +6,14 @@ import (
 	"errors"
 	"flag"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"syscall"
 	"time"
+	_ "time/tzdata" // so TZ works in a minimal image
 
 	"github.com/TRusselo/nvbars/internal/agent"
 	"github.com/TRusselo/nvbars/internal/apikeys"
@@ -26,6 +28,7 @@ import (
 	"github.com/TRusselo/nvbars/internal/procmap"
 	"github.com/TRusselo/nvbars/internal/settings"
 	"github.com/TRusselo/nvbars/internal/sysinfo"
+	"github.com/TRusselo/nvbars/internal/unraid"
 	"github.com/TRusselo/nvbars/web"
 )
 
@@ -39,6 +42,7 @@ func main() {
 	mode := flag.String("mode", "", "agent, hub or both (default both)")
 	listen := flag.String("listen", "", "address to listen on (default :9800)")
 	demoMode := flag.Bool("demo", false, "serve sample data; needs no GPU or Docker (password: demo)")
+	health := flag.Bool("health", false, "check that the nvbars on this machine answers, for Docker's HEALTHCHECK")
 	flag.Parse()
 
 	getenv := func(k string) string {
@@ -54,11 +58,16 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	if *health {
+		os.Exit(healthCheck(cfg.Listen))
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
 	var sources []hub.Source
 	mux := http.NewServeMux()
+	// Answers as long as the server runs; says nothing about the cards.
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok\n")) })
 	switch {
 	case *demoMode:
 		d, err := demo.New()
@@ -78,9 +87,11 @@ func main() {
 		}
 		defer nv.Close()
 		dc := docker.New(cfg.DockerSocket)
+		go dc.Watch(ctx)
 		stats := dc.NewStatsPoller(cfg.Interval * 2)
 		go stats.Run(ctx)
-		self := local{&agent.Agent{Host: cfg.Host, GPUs: nv, Docker: dc, Procs: procmap.Resolver{ProcRoot: "/proc"}, Usage: stats, System: sysinfo.New()}}
+		self := local{&agent.Agent{Host: cfg.Host, GPUs: nv, Docker: dc, Procs: procmap.Resolver{ProcRoot: "/proc"}, Usage: stats, System: sysinfo.New(),
+			Unraid: &unraid.Info{Templates: existing(cfg.UnraidTemplates), UpdateStatus: existing(cfg.UnraidUpdateStatus)}}}
 		sources = append(sources, self)
 		mux.Handle("GET /api/v1/agent/", hub.AgentHandler(self, cfg.Token))
 		if cfg.Mode == "agent" { // a hub serves /metrics for every host, and the models
@@ -140,4 +151,34 @@ func main() {
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal(err)
 	}
+}
+
+// existing returns path if something is there, else "". The Unraid mounts are
+// optional, and an image default must not point at nothing.
+func existing(path string) string {
+	if path == "" {
+		return ""
+	}
+	if _, err := os.Stat(path); err != nil {
+		return ""
+	}
+	return path
+}
+
+// healthCheck asks the local server's /healthz and returns an exit code.
+func healthCheck(listen string) int {
+	_, port, err := net.SplitHostPort(listen)
+	if err != nil {
+		return 1
+	}
+	c := http.Client{Timeout: 3 * time.Second}
+	res, err := c.Get("http://127.0.0.1:" + port + "/healthz")
+	if err != nil {
+		return 1
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return 1
+	}
+	return 0
 }

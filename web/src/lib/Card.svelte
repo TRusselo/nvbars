@@ -66,6 +66,8 @@
       rows.push(['Docker CPU', u.cpu < 0 ? '…' : pct(u.cpu) + ' of the host']);
       rows.push(['Docker RAM', size(u.mem)]);
     }
+    const links = a ?? u;
+    if (links?.update === 'available') rows.push(['!Image', 'update available (per Unraid)']);
     for (const m of loadedModels(name)) {
       const out = m.size > m.size_vram;
       rows.push([out ? '!Model (spills)' : 'Model', `${m.name} · ${size(m.size_vram)}${out ? ` + ${size(m.size - m.size_vram)} on CPU` : ''}`]);
@@ -76,7 +78,7 @@
       icon: a?.icon,
       sub: a?.image,
       rows,
-      note: 'Click to highlight everywhere.'
+      note: links?.webui || links?.template ? 'Click to highlight everywhere; the bar that appears has its web UI and Unraid links.' : 'Click to highlight everywhere.'
     };
   }
 

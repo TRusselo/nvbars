@@ -34,11 +34,12 @@ type System struct {
 
 // ContainerUse is one running container's share of the host.
 type ContainerUse struct {
-	Name  string  `json:"name"`
-	Image string  `json:"image,omitempty"`
-	Icon  string  `json:"icon,omitempty"`
-	CPU   float64 `json:"cpu"` // percent of all cores, 0-100; -1 until two readings exist
-	Mem   uint64  `json:"mem"` // bytes, without file cache
+	Name  string `json:"name"`
+	Image string `json:"image,omitempty"`
+	Icon  string `json:"icon,omitempty"`
+	Links
+	CPU float64 `json:"cpu"` // percent of all cores, 0-100; -1 until two readings exist
+	Mem uint64  `json:"mem"` // bytes, without file cache
 }
 
 // GPU is a card plus who is using it and who could.
@@ -68,6 +69,14 @@ type Assigned struct {
 	Image   string `json:"image,omitempty"`
 	Running bool   `json:"running"` // false for a stopped container that is set up to use the card
 	Active  bool   `json:"active"`
+	Links
+}
+
+// Links are the Unraid extras for a container, when known.
+type Links struct {
+	WebUI    string `json:"webui,omitempty"`    // may contain [IP], meaning the server's own address
+	Template string `json:"template,omitempty"` // path of its Unraid template, for the editor link
+	Update   string `json:"update,omitempty"`   // "available" or "current", from Unraid's last check
 }
 
 // Instance is one Ollama server and its models.

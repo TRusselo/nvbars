@@ -179,7 +179,7 @@ func (s *server) snapshot(w http.ResponseWriter, r *http.Request) {
 		Actions      bool  `json:"actions"`
 		Prefs        prefs `json:"prefs"`
 	}{s.hub.State(), s.locked(), s.auth.Valid(r), s.auth.Enabled(), s.opts.WorkloadActions,
-		prefs{HistoryMinutes: p.HistoryMinutes, Sort: p.Sort, ShowStopped: p.ShowStopped, AutoReload: p.AutoReload && s.opts.WorkloadActions}})
+		prefs{HistoryMinutes: p.HistoryMinutes, Sort: p.Sort, ShowStopped: p.ShowStopped, AutoReload: p.AutoReload && s.opts.WorkloadActions, UnraidURL: p.UnraidURL}})
 }
 
 type prefs struct {
@@ -187,6 +187,7 @@ type prefs struct {
 	Sort           string `json:"sort"`
 	ShowStopped    bool   `json:"showStopped"`
 	AutoReload     bool   `json:"autoReload"` // on, and actions are allowed
+	UnraidURL      string `json:"unraidUrl"`
 }
 
 // history returns samples averaged into time-aligned buckets. With ?gpu= it
@@ -284,6 +285,9 @@ func (s *server) putSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		if _, ok := present["showStopped"]; ok {
 			c.ShowStopped = body.ShowStopped
+		}
+		if _, ok := present["unraidUrl"]; ok {
+			c.UnraidURL = strings.TrimRight(strings.TrimSpace(body.UnraidURL), "/")
 		}
 		if _, ok := present["requireKey"]; ok {
 			c.RequireKey = body.RequireKey

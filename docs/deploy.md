@@ -93,6 +93,8 @@ The dashboard itself (GPU stats, container and model names) is visible without l
 | `NVBARS_SETTINGS` | `/data/settings.json` in Docker | Options changed on the Settings page: graph length, bar order, Ollama servers added there, colours. Empty keeps them in memory only. |
 | `NVBARS_KEYS` | `apikeys.json` beside the settings file | API keys made on the Settings page (only their SHA-256 fingerprints are stored). |
 | `NVBARS_EVENTS_LOG` | `/data/events.jsonl` in Docker | The model history (loaded, unloaded and why). Empty keeps it in memory only. |
+| `NVBARS_UNRAID_TEMPLATES` | `/unraid/templates` in Docker | Optional read-only mount of `/boot/config/plugins/dockerMan/templates-user`, so "Edit in Unraid" finds each template by its `<Name>`. |
+| `NVBARS_UNRAID_UPDATE_STATUS` | `/unraid/unraid-update-status.json` in Docker | Optional read-only mount of `/var/lib/docker/unraid-update-status.json`, for "image update available". |
 | `NVBARS_CONFIG` | | Path to a YAML file ([example](config.example.yaml)); variables override it |
 
 Prometheus metrics for the local cards are at `/metrics`.

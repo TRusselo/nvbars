@@ -21,6 +21,17 @@
   </section>
 
   <section>
+    <h3>Unraid links</h3>
+    <p>Click a container (a bar segment or a chip) to highlight it. The bar that appears above the cards then offers:</p>
+    <ul>
+      <li><strong>Open web UI</strong>: the address from the container's Unraid web UI setting.</li>
+      <li><strong>Edit in Unraid</strong>: opens the container's template in Unraid, for example to change which GPU it uses (<code>NVIDIA_VISIBLE_DEVICES</code>; a card's UUID can be copied from its header). Set Unraid's address in Settings if it is not this page's address.</li>
+      <li><strong>Image update available</strong>, when Unraid's last update check found one.</li>
+    </ul>
+    <p>The update note and exact template lookup need two optional read-only folders in the container (see the template's advanced settings). Without them, links assume Unraid's usual template file name, <code>my-&lt;name&gt;.xml</code>.</p>
+  </section>
+
+  <section>
     <h3>Colours</h3>
     <p>Only containers that use or can use a GPU get a colour, and a container keeps the same colour on every card and host. Everything else is grey: the five biggest are named and the rest are grouped as "N other containers". You can change a colour in Settings.</p>
   </section>
@@ -87,9 +98,10 @@
       <li><code>NVBARS_ACTIONS</code>: <code>true</code> allows unloading, loading and pulling models. Off by default.</li>
       <li><code>NVBARS_OLLAMA</code>: <code>name,url[,container[,host]]</code> entries separated by semicolons. <code>NVBARS_AGENTS</code>: see above.</li>
       <li><code>NVBARS_SETTINGS</code>, <code>NVBARS_EVENTS_LOG</code>, <code>NVBARS_AUDIT_LOG</code>, <code>NVBARS_KEYS</code>: where settings, model history, the action log and API keys are stored (keys default to <code>apikeys.json</code> beside the settings file). Put them on a persistent volume such as <code>/data</code>, or they are lost when the container is recreated.</li>
-      <li><code>NVBARS_DOCKER_SOCKET</code>: path to the Docker socket, mounted read-only.</li>
+      <li><code>NVBARS_DOCKER_SOCKET</code>: path to the Docker socket, mounted read-only. nvbars follows Docker's event stream, so starts and stops show at once and the container list is not re-read on every refresh.</li>
+      <li><code>NVBARS_UNRAID_TEMPLATES</code>, <code>NVBARS_UNRAID_UPDATE_STATUS</code>: where the optional Unraid mounts are (default <code>/unraid/templates</code> and <code>/unraid/unraid-update-status.json</code>).</li>
     </ul>
-    <p>Prometheus metrics for all hosts are served at <code>/metrics</code>.</p>
+    <p>Prometheus metrics for all hosts are served at <code>/metrics</code>. <code>/healthz</code> answers "ok" while nvbars runs, and the image uses it as its Docker health check.</p>
   </section>
 </article>
 

@@ -4,11 +4,28 @@
 
   // segments: [{ key, name, pct, color, label, sub, icon, tip: () => popover, plain }]
   let { label, value, segments, focus, onfocus, ontoggle, valueTip } = $props();
+
+  // One popover for the whole bar. The segments resize on every reading, so
+  // a resting pointer would otherwise land on a neighbour (or on nothing) at
+  // each refresh and the popover would jump or close. The segment is only
+  // looked up again when the pointer really moves; refreshes keep showing the
+  // same container with new numbers.
+  let current = null; // key of the segment the popover is about
+  let seen = null; // the last pointer event, to tell a move from a refresh
+  function barTip(e) {
+    if (e.clientX !== undefined && e !== seen) {
+      seen = e;
+      current = document.elementFromPoint(e.clientX, e.clientY)?.closest('.seg')?.dataset.key ?? null;
+    } else if (e.clientX === undefined) {
+      current = document.activeElement?.closest?.('.seg')?.dataset.key ?? null; // keyboard focus
+    }
+    return segments.find((s) => s.key === current)?.tip?.() ?? null;
+  }
 </script>
 
 <div class="row">
   <span class="label">{label}</span>
-  <div class="track" role="group" aria-label={label}>
+  <div class="track" role="group" aria-label={label} use:tip={barTip}>
     {#each segments as s (s.key)}
       <button
         class="seg"
@@ -21,7 +38,7 @@
         aria-pressed={focus === s.name}
         tabindex={s.plain ? -1 : 0}
         onclick={() => !s.plain && onfocus?.(s.name)}
-        use:tip={s.tip}
+        data-key={s.key}
       >
         {#if s.stripe}<span class="stripe" style:width="{s.stripe * 100}%"></span>{/if}
         <span class="in">
@@ -52,6 +69,8 @@
   }
   .seg:hover:not(:disabled) { border-color: var(--card); filter: brightness(1.12); }
   .seg.plain { cursor: default; }
+  /* Very small shares stay wide enough to point at. */
+  .seg:not(.plain) { min-width: 6px; }
   .seg:focus-visible { outline-offset: -2px; }
   .seg { position: relative; }
   /* The part of a segment that is really model overflow: amber stripes at its right end. */

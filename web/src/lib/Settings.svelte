@@ -22,7 +22,7 @@
       const got = await api('settings');
       draft = {
         historyMinutes: got.historyMinutes, eventDays: got.eventDays, sort: got.sort,
-        showStopped: got.showStopped, autoReload: got.autoReload, ollama: structuredClone(got.ollama), colors: structuredClone(got.colors)
+        showStopped: got.showStopped, autoReload: got.autoReload, unraidUrl: got.unraidUrl ?? '', ollama: structuredClone(got.ollama), colors: structuredClone(got.colors)
       };
       cfg = got;
     } catch (e) {
@@ -70,7 +70,7 @@
 
   let names = $derived(Object.keys(colors).filter((n) => n !== 'host').sort((a, b) => a.localeCompare(b)));
   let dirty = $derived(
-    !!cfg && (draft.historyMinutes !== cfg.historyMinutes || draft.eventDays !== cfg.eventDays || draft.sort !== cfg.sort || draft.showStopped !== cfg.showStopped || draft.autoReload !== cfg.autoReload)
+    !!cfg && (draft.historyMinutes !== cfg.historyMinutes || draft.eventDays !== cfg.eventDays || draft.sort !== cfg.sort || draft.showStopped !== cfg.showStopped || draft.autoReload !== cfg.autoReload || draft.unraidUrl !== (cfg.unraidUrl ?? ''))
   );
 </script>
 
@@ -126,6 +126,15 @@
     </fieldset>
 
     <fieldset disabled={!authed}>
+      <legend>Unraid</legend>
+      <label>
+        <span>Unraid web address</span>
+        <input bind:value={draft.unraidUrl} placeholder={`${location.protocol}//${location.hostname}`} aria-label="Unraid web address" />
+        <small class="muted">Where “Edit in Unraid” links go. Leave empty if Unraid is at this page's address on the normal port.</small>
+      </label>
+    </fieldset>
+
+    <fieldset disabled={!authed}>
       <legend>Model history</legend>
       <label>
         <span>Keep events for</span>
@@ -135,7 +144,7 @@
 
     {#if authed}
       <div class="actions">
-        <button disabled={!dirty} onclick={() => save({ historyMinutes: draft.historyMinutes, eventDays: draft.eventDays, sort: draft.sort, showStopped: draft.showStopped, autoReload: draft.autoReload })}>Save</button>
+        <button disabled={!dirty} onclick={() => save({ historyMinutes: draft.historyMinutes, eventDays: draft.eventDays, sort: draft.sort, showStopped: draft.showStopped, autoReload: draft.autoReload, unraidUrl: draft.unraidUrl })}>Save</button>
         {#if msg}<span class="good">{msg}</span>{/if}
         {#if err}<span class="warn" role="alert">{err}</span>{/if}
       </div>

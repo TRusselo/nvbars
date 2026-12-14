@@ -60,8 +60,25 @@
 
   // Draw the graphs against the time of the latest reading, so they scroll.
   let now = $derived(data ? new Date(data.time).getTime() : Date.now());
-  let prefs = $derived(data?.prefs ?? { historyMinutes: 60, sort: 'usage', showStopped: true, autoReload: false });
+  let prefs = $derived(data?.prefs ?? { historyMinutes: 60, sort: 'usage', showStopped: true, autoReload: false, unraidUrl: '' });
   const usageOf = (host) => new Map((data?.systems.find((s) => s.host === host)?.containers ?? []).map((c) => [c.name, c]));
+  // Unraid's extras for the highlighted container: web UI, template editor, update note.
+  let focusInfo = $derived.by(() => {
+    if (!focus || !data) return null;
+    for (const g of data.gpus) {
+      const a = g.assigned.find((x) => x.name === focus);
+      if (a) return a;
+    }
+    for (const sys of data.systems) {
+      const c = sys.containers?.find((x) => x.name === focus);
+      if (c) return c;
+    }
+    return null;
+  });
+  const unraidBase = () => (prefs.unraidUrl || `${location.protocol}//${location.hostname}`).replace(/\/+$/, '');
+  // [IP] in a web UI label means the server's own address: the one this page came from.
+  const webuiHref = (w) => w.replaceAll('[IP]', location.hostname);
+  const editHref = (t) => unraidBase() + '/Docker/UpdateContainer?xmlTemplate=' + encodeURIComponent('edit:' + t);
   let systems = $derived(data ? data.systems.filter((s) => !host || s.host === host) : []);
 
   $effect(() => {
@@ -191,7 +208,12 @@
     <div class="banner">
       <span class="muted">Highlighting</span>
       <strong>{focus}</strong>
-      <button class="end" onclick={() => (focus = null)}>Clear</button>
+      {#if focusInfo?.update === 'available'}<span class="warn small">Image update available</span>{/if}
+      <span class="end links">
+        {#if focusInfo?.webui}<a href={webuiHref(focusInfo.webui)} target="_blank" rel="noopener">Open web UI</a>{/if}
+        {#if focusInfo?.template}<a href={editHref(focusInfo.template)} target="_blank" rel="noopener" title="Opens the container's template in Unraid, where its GPU (NVIDIA_VISIBLE_DEVICES) is set">Edit in Unraid</a>{/if}
+        <button onclick={() => (focus = null)}>Clear</button>
+      </span>
     </div>
   {/if}
 
@@ -298,6 +320,9 @@
   .badge.on { border-color: #3a4a2e; color: var(--good); }
   .banner { margin: 0; display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-radius: 10px; background: var(--card); border: 1px solid var(--line); overflow-wrap: anywhere; }
   .banner button, .end { margin-left: auto; }
+  .links { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; }
+  .links button { margin-left: 0; }
+  .links a { font-size: 13px; }
   .wide { display: flex; flex-direction: column; gap: 20px; }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(480px, 100%), 1fr)); gap: 20px; align-items: start; }
   .finding { display: flex; gap: 10px; align-items: baseline; }

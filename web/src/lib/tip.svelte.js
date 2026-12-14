@@ -29,7 +29,8 @@ export function tip(node, fn) {
     tipState.open = false;
   };
   const focus = () => {
-    const r = node.getBoundingClientRect();
+    const el = node.contains(document.activeElement) ? document.activeElement : node;
+    const r = el.getBoundingClientRect();
     tipState.x = r.left + r.width / 2;
     tipState.y = r.bottom - 8;
     last = {};
@@ -40,8 +41,8 @@ export function tip(node, fn) {
   node.addEventListener('pointerenter', enter);
   node.addEventListener('pointermove', show);
   node.addEventListener('pointerleave', leave);
-  node.addEventListener('focus', focus);
-  node.addEventListener('blur', leave);
+  node.addEventListener('focusin', focus); // also when a child gets focus
+  node.addEventListener('focusout', leave);
   return {
     update(next) {
       get = next;
@@ -51,8 +52,8 @@ export function tip(node, fn) {
       node.removeEventListener('pointerenter', enter);
       node.removeEventListener('pointermove', show);
       node.removeEventListener('pointerleave', leave);
-      node.removeEventListener('focus', focus);
-      node.removeEventListener('blur', leave);
+      node.removeEventListener('focusin', focus);
+      node.removeEventListener('focusout', leave);
     }
   };
 }

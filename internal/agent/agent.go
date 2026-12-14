@@ -11,6 +11,7 @@ import (
 	"github.com/TRusselo/nvbars/internal/docker"
 	"github.com/TRusselo/nvbars/internal/gpu"
 	"github.com/TRusselo/nvbars/internal/model"
+	"github.com/TRusselo/nvbars/internal/unraid"
 )
 
 const dockerTimeout = 5 * time.Second
@@ -43,6 +44,7 @@ type Agent struct {
 	Procs  PIDResolver
 	Usage  UsageSource  // optional
 	System SystemSource // optional
+	Unraid *unraid.Info // optional: template links and update checks
 }
 
 // Snapshot reads the cards and attributes their use to containers.
@@ -78,7 +80,7 @@ func (a *Agent) Snapshot(ctx context.Context) (model.Snapshot, error) {
 		}
 		spec := assign.Spec{Runtime: c.Runtime, Env: c.Env, DeviceRequests: c.DeviceRequests}
 		for _, g := range assign.Grants(spec, refs) {
-			grants[g.UUID] = append(grants[g.UUID], model.Assigned{Name: c.Name, Via: g.Via, Icon: c.Icon, Image: c.Image, Running: c.Running})
+			grants[g.UUID] = append(grants[g.UUID], model.Assigned{Name: c.Name, Via: g.Via, Icon: c.Icon, Image: c.Image, Running: c.Running, Links: a.links(c)})
 		}
 	}
 	for _, d := range devices {
@@ -86,6 +88,10 @@ func (a *Agent) Snapshot(ctx context.Context) (model.Snapshot, error) {
 	}
 	a.addUsage(&s, containers)
 	return s, nil
+}
+
+func (a *Agent) links(c docker.Container) model.Links {
+	return model.Links{WebUI: c.WebUI, Template: a.Unraid.Template(c.Name, c.Managed), Update: a.Unraid.Update(c.Image)}
 }
 
 // addUsage fills in host and per-container CPU and memory when available.
@@ -104,7 +110,7 @@ func (a *Agent) addUsage(s *model.Snapshot, containers []docker.Container) {
 			continue
 		}
 		u, ok := use[c.ID]
-		cu := model.ContainerUse{Name: c.Name, Image: c.Image, Icon: c.Icon, CPU: -1}
+		cu := model.ContainerUse{Name: c.Name, Image: c.Image, Icon: c.Icon, Links: a.links(c), CPU: -1}
 		if ok {
 			cu.CPU, cu.Mem = u.CPU, u.Mem
 		}
