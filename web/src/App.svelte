@@ -14,6 +14,7 @@
   let data = $state.raw(null);
   let history = $state.raw({});
   let offline = $state(false);
+  let locked = $state(false); // viewing needs a login and we have none
   let focus = $state(null);
   let host = $state(null);
   let vramFree = $state(true);
@@ -26,9 +27,14 @@
   async function refresh() {
     try {
       data = await api('snapshot');
-      offline = false;
-    } catch {
-      offline = true;
+      offline = locked = false;
+    } catch (e) {
+      if (e.status === 401) {
+        locked = true;
+        data = null;
+      } else {
+        offline = true;
+      }
     }
   }
 
@@ -99,6 +105,7 @@
     password = '';
     dialog.close();
     await refresh();
+    await refreshHistory();
     const next = waiting;
     waiting = null;
     if (next) await act(...next);
@@ -107,6 +114,7 @@
   async function logout() {
     await api('logout', {});
     await refresh();
+    await refreshHistory();
   }
 
   // Buttons show when actions are switched on and a password exists to guard them.
@@ -126,7 +134,7 @@
           {data.gpus.length} {data.gpus.length === 1 ? 'GPU' : 'GPUs'} on {data.hosts.length}
           {data.hosts.length === 1 ? 'host' : 'hosts'} · click a container to highlight it everywhere
         {:else}
-          Connecting…
+          {locked ? "Locked" : "Connecting…"}
         {/if}
       </p>
     </div>
@@ -145,7 +153,7 @@
           </button>
         {/each}
         <span class="badge" class:on={actions}>{actions ? 'Actions: on' : 'Read-only'}</span>
-        {#if actions}
+        {#if data.loginEnabled}
           {#if data.authed}
             <button class="pill" onclick={logout}>Log out</button>
           {:else}
@@ -156,6 +164,12 @@
     {/if}
   </header>
 
+  {#if locked}
+    <div class="banner" role="alert">
+      <span>Viewing this dashboard needs a login.</span>
+      <button class="end" onclick={() => dialog.showModal()}>Log in</button>
+    </div>
+  {/if}
   {#if offline}
     <p class="banner warn" role="alert">Cannot reach the hub. Showing the last data received.</p>
   {/if}

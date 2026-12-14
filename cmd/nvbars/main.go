@@ -9,10 +9,12 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
 	"github.com/TRusselo/nvbars/internal/agent"
+	"github.com/TRusselo/nvbars/internal/apikeys"
 	"github.com/TRusselo/nvbars/internal/auth"
 	"github.com/TRusselo/nvbars/internal/config"
 	"github.com/TRusselo/nvbars/internal/demo"
@@ -116,7 +118,15 @@ func main() {
 		if cfg.Actions.Workload && !a.Enabled() {
 			log.Print("actions are enabled but no password is set, so nobody can use them")
 		}
-		mux.Handle("/", hub.NewServer(h, a, hub.Options{WorkloadActions: cfg.Actions.Workload, AuditPath: cfg.AuditLog, UI: web.FS()}))
+		keysFile := cfg.KeysFile
+		if keysFile == "" && cfg.SettingsFile != "" {
+			keysFile = filepath.Join(filepath.Dir(cfg.SettingsFile), "apikeys.json")
+		}
+		keys, err := apikeys.Open(keysFile)
+		if err != nil {
+			log.Fatal(err)
+		}
+		mux.Handle("/", hub.NewServer(h, a, hub.Options{WorkloadActions: cfg.Actions.Workload, AuditPath: cfg.AuditLog, UI: web.FS(), Keys: keys}))
 	}
 
 	srv := &http.Server{Addr: cfg.Listen, Handler: mux, ReadHeaderTimeout: 10 * time.Second}

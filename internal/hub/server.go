@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/TRusselo/nvbars/internal/apikeys"
 	"github.com/TRusselo/nvbars/internal/auth"
 	"github.com/TRusselo/nvbars/internal/metrics"
 	"github.com/TRusselo/nvbars/internal/ollama"
@@ -23,9 +24,10 @@ import (
 
 // Options configure the HTTP server.
 type Options struct {
-	WorkloadActions bool   // tier 1: unload, load, pull. Off unless set.
-	AuditPath       string // JSON lines; every action is appended
-	UI              fs.FS  // static web UI, may be nil
+	WorkloadActions bool           // tier 1: unload, load, pull. Off unless set.
+	AuditPath       string         // JSON lines; every action is appended
+	UI              fs.FS          // static web UI, may be nil
+	Keys            *apikeys.Store // API keys; nil means none can be made
 }
 
 type server struct {
@@ -37,23 +39,35 @@ type server struct {
 
 // NewServer returns the hub's HTTP API and UI.
 func NewServer(h *Hub, a *auth.Auth, o Options) http.Handler {
+	if o.Keys == nil {
+		o.Keys, _ = apikeys.Open("")
+	}
 	s := &server{hub: h, auth: a, opts: o}
 	h.enableAuto(o.WorkloadActions, func(instance, model, result string) {
 		s.record(auditEntry{From: "auto-reload", Action: "reload", Instance: instance, Model: model, Result: result})
 	})
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /api/v1/snapshot", s.snapshot)
-	mux.HandleFunc("GET /api/v1/history", s.history)
-	mux.HandleFunc("GET /api/v1/lint", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /api/v1/snapshot", s.viewer(s.snapshot))
+	mux.HandleFunc("GET /api/v1/history", s.viewer(s.history))
+	mux.HandleFunc("GET /api/v1/lint", s.viewer(func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, h.State().Lint)
-	})
-	mux.HandleFunc("GET /metrics", func(w http.ResponseWriter, r *http.Request) {
+	}))
+	mux.HandleFunc("GET /metrics", s.viewer(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; version=0.0.4")
 		metrics.Write(w, h.Snapshots()...)
 		metrics.WriteInstances(w, h.State().Instances)
+	}))
+	mux.HandleFunc("GET /api/v1/events", s.viewer(s.events))
+	mux.HandleFunc("GET /api/v1/settings", s.viewer(s.getSettings))
+	mux.HandleFunc("GET /api/v1/keys", s.listKeys)
+	mux.HandleFunc("POST /api/v1/keys", s.createKey)
+	mux.HandleFunc("DELETE /api/v1/keys/{id}", s.deleteKey)
+	mux.HandleFunc("GET /api/v1/whoami", func(w http.ResponseWriter, r *http.Request) {
+		// Tells the login screen whether viewing is locked, and lets a
+		// program check its key.
+		who, ok := s.caller(r, apikeys.Read)
+		writeJSON(w, http.StatusOK, map[string]any{"viewer": ok, "as": who, "authed": s.auth.Valid(r), "locked": s.locked()})
 	})
-	mux.HandleFunc("GET /api/v1/events", s.events)
-	mux.HandleFunc("GET /api/v1/settings", s.getSettings)
 	mux.HandleFunc("PUT /api/v1/settings", s.putSettings)
 	mux.HandleFunc("GET /api/v1/audit", s.audit)
 	mux.HandleFunc("POST /api/v1/login", s.login)
@@ -80,16 +94,91 @@ func fail(w http.ResponseWriter, code int, msg string) {
 	writeJSON(w, code, map[string]string{"error": msg})
 }
 
+// locked reports whether viewing needs a login or a key. It is only enforced
+// when a password exists, so nobody can lock themselves out.
+func (s *server) locked() bool {
+	return s.auth.Enabled() && s.hub.Settings().Get().RequireKey
+}
+
+// caller says who is asking and whether they may do what need asks for: a
+// logged-in browser may do anything; an API key only what its scope covers.
+func (s *server) caller(r *http.Request, need string) (string, bool) {
+	from, _, _ := net.SplitHostPort(r.RemoteAddr)
+	if s.auth.Valid(r) {
+		return from, true
+	}
+	if bearer, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok {
+		if k, ok := s.opts.Keys.Check(strings.TrimSpace(bearer)); ok && k.Allows(need) {
+			return "key " + k.Name + " from " + from, true
+		}
+		return from, false
+	}
+	return from, need == apikeys.Read && !s.locked()
+}
+
+// viewer guards a read-only handler.
+func (s *server) viewer(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if _, ok := s.caller(r, apikeys.Read); !ok {
+			fail(w, http.StatusUnauthorized, "log in or send an API key")
+			return
+		}
+		next(w, r)
+	}
+}
+
+func (s *server) listKeys(w http.ResponseWriter, r *http.Request) {
+	if !s.auth.Valid(r) {
+		fail(w, http.StatusUnauthorized, "log in first")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"keys": s.opts.Keys.List(), "persistent": s.opts.Keys.Persistent()})
+}
+
+func (s *server) createKey(w http.ResponseWriter, r *http.Request) {
+	if !s.auth.Valid(r) {
+		fail(w, http.StatusUnauthorized, "log in first")
+		return
+	}
+	var body struct{ Name, Scope string }
+	if !readJSON(w, r, &body) {
+		return
+	}
+	k, secret, err := s.opts.Keys.Create(body.Name, body.Scope)
+	if err != nil {
+		fail(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	from, _, _ := net.SplitHostPort(r.RemoteAddr)
+	s.record(auditEntry{From: from, Action: "key created", Model: k.Name + " (" + k.Scope + ")"})
+	writeJSON(w, http.StatusOK, map[string]any{"key": k, "secret": secret})
+}
+
+func (s *server) deleteKey(w http.ResponseWriter, r *http.Request) {
+	if !s.auth.Valid(r) {
+		fail(w, http.StatusUnauthorized, "log in first")
+		return
+	}
+	if err := s.opts.Keys.Delete(r.PathValue("id")); err != nil {
+		fail(w, http.StatusNotFound, "no such key")
+		return
+	}
+	from, _, _ := net.SplitHostPort(r.RemoteAddr)
+	s.record(auditEntry{From: from, Action: "key revoked", Model: r.PathValue("id")})
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
 func (s *server) snapshot(w http.ResponseWriter, r *http.Request) {
 	// The snapshot is public. The preferences in it are display options only.
 	p := s.hub.Settings().Get()
 	writeJSON(w, http.StatusOK, struct {
 		State
+		Locked       bool  `json:"locked"`
 		Authed       bool  `json:"authed"`
 		LoginEnabled bool  `json:"loginEnabled"`
 		Actions      bool  `json:"actions"`
 		Prefs        prefs `json:"prefs"`
-	}{s.hub.State(), s.auth.Valid(r), s.auth.Enabled(), s.opts.WorkloadActions,
+	}{s.hub.State(), s.locked(), s.auth.Valid(r), s.auth.Enabled(), s.opts.WorkloadActions,
 		prefs{HistoryMinutes: p.HistoryMinutes, Sort: p.Sort, ShowStopped: p.ShowStopped, AutoReload: p.AutoReload && s.opts.WorkloadActions}})
 }
 
@@ -196,6 +285,9 @@ func (s *server) putSettings(w http.ResponseWriter, r *http.Request) {
 		if _, ok := present["showStopped"]; ok {
 			c.ShowStopped = body.ShowStopped
 		}
+		if _, ok := present["requireKey"]; ok {
+			c.RequireKey = body.RequireKey
+		}
 		if _, ok := present["ollama"]; ok {
 			c.Ollama = body.Ollama
 		}
@@ -246,8 +338,9 @@ type auditEntry struct {
 }
 
 func (s *server) action(w http.ResponseWriter, r *http.Request) {
-	if !s.auth.Valid(r) {
-		fail(w, http.StatusUnauthorized, "log in first")
+	from, ok := s.caller(r, apikeys.Actions)
+	if !ok {
+		fail(w, http.StatusUnauthorized, "log in first, or send an API key that allows actions")
 		return
 	}
 	if !s.opts.WorkloadActions {
@@ -272,7 +365,6 @@ func (s *server) action(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "bad model name")
 		return
 	}
-	from, _, _ := net.SplitHostPort(r.RemoteAddr)
 	entry := auditEntry{From: from, Action: action, Instance: cfg.Name, Model: body.Model}
 	// Refuse to act if the action cannot be recorded.
 	entry.Result = "started"
