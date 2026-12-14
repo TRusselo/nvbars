@@ -183,7 +183,7 @@
     <Events colors={data?.colors ?? {}} />
   {:else if page === 'settings'}
     {#if data}
-      <Settings authed={data.authed} loginEnabled={data.loginEnabled} actions={actions} colors={data.colors} onlogin={() => dialog.showModal()} onsaved={refresh} />
+      <Settings authed={data.authed} loginEnabled={data.loginEnabled} actions={actions} instances={data.instances} colors={data.colors} onlogin={() => dialog.showModal()} onsaved={refresh} />
     {/if}
   {:else}
   {#if systems.length}
