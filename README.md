@@ -11,6 +11,8 @@ A dashboard for NVIDIA GPUs shared between containers. For each card it answers:
 
 It also lists the models each [Ollama](https://ollama.com) server has loaded, and can unload, load and pull them. It works across several hosts, is not tied to any one OS, and is read-only until you turn actions on.
 
+[<img src="https://github.com/user-attachments/assets/2d889b1b-d810-42e5-834c-73a92b9e0966" width="25%">](https://buymeacoffee.com/hfaumogyb)   
+
 ## Try it without a GPU
 
 ```sh
