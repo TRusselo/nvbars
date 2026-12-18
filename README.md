@@ -24,11 +24,11 @@ UNRAID: install via Community Apps
 
 BUILD: See [docs/deploy.md](docs/deploy.md).
 
-mockup:
-![nvbars showing three GPUs with per-container bars (sample data)](docs/screenshot.png)
-
 v0.1.0 actual
 <img width="1401" height="1095" alt="Screenshot_20261213_025048" src="https://github.com/user-attachments/assets/618a0cd4-179e-4b6e-8bb8-37cfb1e5531a" />
+
+mockup:
+![nvbars showing three GPUs with per-container bars (sample data)](docs/screenshot.png)
 
 ## What you get
 
@@ -50,7 +50,7 @@ NVML behaviour on consumer cards is recorded in [docs/nvml-notes.md](docs/nvml-n
 
 ## Not yet
 
-An Unraid dashboard widget, a Home Assistant integration, moving models between instances, reload unloaded models, move models from CPU/Mem to GPU/Vram when GPU frees up, more actions, more history, more config warnings and suggestions, container controls, other model runtimes, and AMD/Intel GPUs.
+An Unraid dashboard widget, a Home Assistant integration, moving models between instances, reload unloaded models, move models from CPU/Mem to GPU/Vram when GPU frees up, more actions, more history, more config warnings and suggestions, container controls, other model runtimes, expand API, and AMD/Intel GPUs.
 
 ## License
 
