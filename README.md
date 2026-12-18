@@ -1,4 +1,6 @@
-### NEW - UNDER DEVELOPMENT ###  - PRs welcome - human and AI - FRs welcome in issue section.
+### NEW - UNDER DEVELOPMENT 
+##  - PRs welcome - human and AI - FRs welcome in issue section.
+
 # <img width="64" height="64" alt="icon" src="https://github.com/user-attachments/assets/4cdf7655-682a-4d1c-9647-0a3ff713401d" /> nvbars
 
 A dashboard for NVIDIA GPUs shared between containers. For each card it answers:
