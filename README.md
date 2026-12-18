@@ -1,4 +1,4 @@
-
+### NEW - UNDER DEVELOPMENT ###
 # nvbars
 
 A dashboard for NVIDIA GPUs shared between containers. For each card it answers:
@@ -18,7 +18,9 @@ go run ./cmd/nvbars --demo        # http://localhost:9800, password: demo
 
 ## Install
 
-See [docs/deploy.md](docs/deploy.md).
+UNRAID: install via Community Apps
+
+BUILD: See [docs/deploy.md](docs/deploy.md).
 
 mockup:
 ![nvbars showing three GPUs with per-container bars (sample data)](docs/screenshot.png)
@@ -46,7 +48,7 @@ NVML behaviour on consumer cards is recorded in [docs/nvml-notes.md](docs/nvml-n
 
 ## Not yet
 
-An Unraid dashboard widget, a Home Assistant integration, moving models between instances, container controls, other model runtimes, and AMD/Intel GPUs.
+An Unraid dashboard widget, a Home Assistant integration, moving models between instances, reload unloaded models, move models from CPU/Mem to GPU/Vram when GPU frees up, more actions, more history, more config warnings and suggestions, container controls, other model runtimes, and AMD/Intel GPUs.
 
 ## License
 
